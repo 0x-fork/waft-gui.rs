@@ -1,8 +1,10 @@
 //! The checks of the codecs beside H.264: HEVC, in Main and Main 10, VP9 and AV1, each a clip of
-//! `waft-video-codecs`' that Apple's decoders are checked with too, decoded in the order it is
-//! shown. A device whose MediaCodec has no decoder of a codec opens it `Unsupported`; the check
+//! `waft-video-codecs`', decoded in the order it is shown. A device whose MediaCodec has no decoder of a codec opens it `Unsupported`; the check
 //! then says so and passes, as what the device has rather than what is wrong.
 
+use std::sync::Arc;
+
+use waft_embedder::VideoFrame;
 use waft_embedder::video_decoders::{
     CodecChoice, DecoderError, EncodedChunk, NalFormat, VideoDecoders, VideoStreamSetup,
 };
@@ -118,23 +120,28 @@ async fn in_order_shown(
     for (chunk, shown) in chunks.iter_mut().zip(shown_at) {
         chunk.timestamp = time_of(*shown);
     }
-    let frames = match decoded(&*decoder, chunks).await {
+    let mut first = None;
+    let read = |frame: Arc<dyn VideoFrame>| {
+        let facts = (frame.timestamp(), frame.visible_rect());
+        first.get_or_insert(frame);
+        facts
+    };
+    let frames = match decoded(&*decoder, chunks, read).await {
         Ok(frames) => frames,
         Err(error) => return report.failed(error),
     };
-    let times: Vec<_> = frames.iter().map(|frame| frame.timestamp()).collect();
+    let times: Vec<_> = frames.iter().map(|(time, _)| *time).collect();
     report.expect(
         times == in_order(),
         format!("in the order shown: {:?}", in_pictures(&times)),
     );
     report.expect(
-        frames.iter().all(|frame| {
-            let rect = frame.visible_rect();
-            (rect.width, rect.height) == (320, 240)
-        }),
+        frames
+            .iter()
+            .all(|(_, rect)| (rect.width, rect.height) == (320, 240)),
         "every picture is 320 by 240".to_owned(),
     );
-    if let Some(first) = frames.first() {
+    if let Some(first) = first {
         report.note(format!("colour {:?}", first.color()));
         match first.read_pixels().await {
             Ok(pixels) => report.pictures.push(pixels),
