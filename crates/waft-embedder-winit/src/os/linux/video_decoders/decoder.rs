@@ -426,18 +426,19 @@ mod tests {
         record_of(&ParameterSets::among(&units_after_start_codes(CLIP)))
     }
 
-    /// Hands every one of `chunks` to `decoder`, drains it, and answers the frames that came out,
-    /// in the order they came, as [`decoded`] does; a test fails where fewer come out than were
-    /// handed in.
-    fn frames_decoded(decoder: &Decoder, chunks: Vec<EncodedChunk>) -> Vec<Arc<dyn VideoFrame>> {
-        block_on(decoded(decoder, chunks)).expect("a picture for each chunk")
+    /// Hands every one of `chunks` to `decoder`, drains it, and answers what `read` takes of each
+    /// frame that came out, in the order they came, as [`decoded`] does; a test fails where fewer
+    /// come out than were handed in.
+    fn read_decoded<T>(
+        decoder: &Decoder,
+        chunks: Vec<EncodedChunk>,
+        read: impl FnMut(Arc<dyn VideoFrame>) -> T,
+    ) -> Vec<T> {
+        block_on(decoded(decoder, chunks, read)).expect("a picture for each chunk")
     }
 
     fn times_decoded(decoder: &Decoder, chunks: Vec<EncodedChunk>) -> Vec<Option<i64>> {
-        frames_decoded(decoder, chunks)
-            .iter()
-            .map(|frame| frame.timestamp())
-            .collect()
+        read_decoded(decoder, chunks, |frame| frame.timestamp())
     }
 
     fn in_order() -> Vec<Option<i64>> {
@@ -459,13 +460,18 @@ mod tests {
     fn a_stream_in_start_codes_comes_out_in_the_order_it_is_shown() {
         let setup = VideoStreamSetup::H264(NalFormat::StartCodes(None));
         let decoder = open(setup, &options()).expect("a decoder");
-        let frames = frames_decoded(&decoder, chunks(after_start_codes));
-        let times: Vec<_> = frames.iter().map(|frame| frame.timestamp()).collect();
-        assert_eq!(times, in_order());
-        for frame in &frames {
-            assert_eq!((frame.width(), frame.height()), (320, 240));
+        let frames = read_decoded(&decoder, chunks(after_start_codes), |frame| {
             let buffer = frame.hardware_buffer();
-            assert_eq!((buffer.width(), buffer.height()), (320, 240));
+            let sizes = (
+                (frame.width(), frame.height()),
+                (buffer.width(), buffer.height()),
+            );
+            (frame.timestamp(), sizes)
+        });
+        let times: Vec<_> = frames.iter().map(|(time, _)| *time).collect();
+        assert_eq!(times, in_order());
+        for (_, sizes) in frames {
+            assert_eq!(sizes, ((320, 240), (320, 240)));
         }
     }
 

@@ -1,15 +1,16 @@
 //! Each check of the decoders: what it found, line by line, whether all of it is what the clip
 //! holds, and the first picture decoded, to show.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use waft_embedder::PixelRect;
 use waft_embedder::image_codecs::PixelBuffer;
 use waft_embedder::video_decoders::{
     ChromaSampling, CodecChoice, CodecKind, DecodeSupport, DecoderError, DecodingPurpose,
     NalFormat, PictureSize, VideoCodec, VideoDecoderOptions, VideoDecoders, VideoStreamDescription,
     VideoStreamSetup,
 };
+use waft_embedder::{PixelRect, VideoFrame};
 use waft_video_codecs::test_decoding::{answered, decoded, now};
 
 use crate::clip::{self, PICTURE, SHOWN_AT, time_of};
@@ -153,18 +154,24 @@ async fn in_order_shown(decoders: &dyn VideoDecoders, choice: CodecChoice) -> Re
         );
     }
     let started = Instant::now();
-    let frames = match decoded(&*decoder, clip::chunks_after_start_codes()).await {
+    let mut first = None;
+    let read = |frame: Arc<dyn VideoFrame>| {
+        let facts = (frame.timestamp(), frame.visible_rect(), frame.duration());
+        first.get_or_insert(frame);
+        facts
+    };
+    let frames = match decoded(&*decoder, clip::chunks_after_start_codes(), read).await {
         Ok(frames) => frames,
         Err(error) => return report.failed(error),
     };
     report.note(format!("decoded in {:?}", started.elapsed()));
-    let times: Vec<_> = frames.iter().map(|frame| frame.timestamp()).collect();
+    let times: Vec<_> = frames.iter().map(|(time, _, _)| *time).collect();
     report.expect(
         times == in_order(),
         format!("in the order shown: {:?}", in_pictures(&times)),
     );
-    let sizes_right = frames.iter().all(|frame| {
-        frame.visible_rect()
+    let sizes_right = frames.iter().all(|(_, rect, _)| {
+        *rect
             == PixelRect {
                 x: 0,
                 y: 0,
@@ -172,22 +179,20 @@ async fn in_order_shown(decoders: &dyn VideoDecoders, choice: CodecChoice) -> Re
                 height: 240,
             }
     });
-    if let Some(first) = frames.first() {
+    report.expect(sizes_right, "every picture is 320 by 240".to_owned());
+    report.expect(
+        frames
+            .iter()
+            .all(|(_, _, duration)| *duration == Some(Duration::from_nanos(PICTURE as u64))),
+        "each with its chunk's duration".to_owned(),
+    );
+    if let Some(first) = first {
         report.note(format!(
             "the first is {} by {}, its picture {:?}",
             first.width(),
             first.height(),
             first.visible_rect()
         ));
-    }
-    report.expect(sizes_right, "every picture is 320 by 240".to_owned());
-    report.expect(
-        frames
-            .iter()
-            .all(|frame| frame.duration() == Some(Duration::from_nanos(PICTURE as u64))),
-        "each with its chunk's duration".to_owned(),
-    );
-    if let Some(first) = frames.first() {
         report.note(format!("colour {:?}", first.color()));
         match first.read_pixels().await {
             Ok(pixels) => report.pictures.push(pixels),
@@ -211,14 +216,13 @@ async fn times_carried(decoders: &dyn VideoDecoders) -> Report {
     for (decoded, chunk) in chunks.iter_mut().enumerate() {
         chunk.timestamp = decoded as i64;
     }
-    let frames = match decoded(&*decoder, chunks).await {
-        Ok(frames) => frames,
+    let times = match decoded(&*decoder, chunks, |frame| frame.timestamp()).await {
+        Ok(times) => times,
         Err(error) => return report.failed(error),
     };
     let mut decoded_in_order_shown: Vec<i64> = (0..12).collect();
     decoded_in_order_shown.sort_by_key(|decoded| SHOWN_AT[*decoded as usize]);
     let carried: Vec<_> = decoded_in_order_shown.into_iter().map(Some).collect();
-    let times: Vec<_> = frames.iter().map(|frame| frame.timestamp()).collect();
     report.expect(
         times == carried,
         format!("the times carried, in the order shown: {times:?}"),
@@ -232,11 +236,14 @@ async fn after_lengths(decoders: &dyn VideoDecoders) -> Report {
     let Ok(decoder) = decoders.open(setup, options(CodecChoice::Any)).await else {
         return report.failed("no decoder".to_owned());
     };
-    let frames = match decoded(&*decoder, clip::chunks_after_lengths()).await {
-        Ok(frames) => frames,
+    let times = match decoded(&*decoder, clip::chunks_after_lengths(), |frame| {
+        frame.timestamp()
+    })
+    .await
+    {
+        Ok(times) => times,
         Err(error) => return report.failed(error),
     };
-    let times: Vec<_> = frames.iter().map(|frame| frame.timestamp()).collect();
     report.expect(
         times == in_order(),
         format!("in the order shown: {:?}", in_pictures(&times)),
@@ -294,11 +301,14 @@ async fn reset(decoders: &dyn VideoDecoders) -> Report {
         .map(|chunk| decoder.decode(chunk))
         .collect();
     decoder.reset();
-    let frames = match decoded(&*decoder, clip::chunks_after_start_codes()).await {
-        Ok(frames) => frames,
+    let times = match decoded(&*decoder, clip::chunks_after_start_codes(), |frame| {
+        frame.timestamp()
+    })
+    .await
+    {
+        Ok(times) => times,
         Err(error) => return report.failed(error),
     };
-    let times: Vec<_> = frames.iter().map(|frame| frame.timestamp()).collect();
     report.expect(
         times == in_order(),
         format!(
@@ -337,11 +347,11 @@ async fn key_frames(decoders: &dyn VideoDecoders) -> Report {
         matches!(before_sets, Err(DecoderError::BadData(_))),
         format!("a later chunk before the sets: {before_sets:?}"),
     );
-    let frames = match decoded(&*decoder, chunks.clone()).await {
-        Ok(frames) => frames,
+    let frames = match decoded(&*decoder, chunks.clone(), |_| ()).await {
+        Ok(frames) => frames.len(),
         Err(error) => return report.failed(error),
     };
-    report.expect(frames.len() == 12, format!("then {} frames", frames.len()));
+    report.expect(frames == 12, format!("then {frames} frames"));
     let after_drain = decoder.decode(later.clone()).await;
     report.expect(
         matches!(after_drain, Err(DecoderError::BadData(_))),
@@ -354,11 +364,10 @@ async fn key_frames(decoders: &dyn VideoDecoders) -> Report {
         matches!(after_configure, Err(DecoderError::BadData(_))),
         format!("a later chunk after a configure: {after_configure:?}"),
     );
-    let frames = match decoded(&*decoder, chunks).await {
-        Ok(frames) => frames,
+    let times = match decoded(&*decoder, chunks, |frame| frame.timestamp()).await {
+        Ok(times) => times,
         Err(error) => return report.failed(error),
     };
-    let times: Vec<_> = frames.iter().map(|frame| frame.timestamp()).collect();
     report.expect(
         times == in_order(),
         format!("then from the key frame on: {:?}", in_pictures(&times)),

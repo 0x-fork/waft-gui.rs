@@ -1,6 +1,6 @@
 //! What the decoders' tests share: the options a test opens a decoder with, a clip's chunks as an
-//! app hands them over, and the times and pixel buffers of the frames a decoder puts out; and the
-//! tests of the codecs other than H.264, each a module (H.264's are the decoder's and the
+//! app hands them over, and what is read of the frames a decoder puts out; and the tests of the
+//! codecs other than H.264, each a module (H.264's are the decoder's and the
 //! session's own).
 
 mod av1;
@@ -70,21 +70,20 @@ pub(super) fn after_start_codes(units: &[&[u8]]) -> Vec<u8> {
         .collect()
 }
 
-/// Hands every one of `chunks` to `decoder`, drains it, and answers the frames that came out, in
-/// the order they came, as [`decoded`] does; a test fails where fewer come out than were handed in.
-pub(super) fn frames_decoded(
+/// Hands every one of `chunks` to `decoder`, drains it, and answers what `read` takes of each frame
+/// that came out, in the order they came, as [`decoded`] does; a test fails where fewer come out
+/// than were handed in.
+pub(super) fn read_decoded<T>(
     decoder: &Decoder,
     chunks: Vec<EncodedChunk>,
-) -> Vec<Arc<dyn VideoFrame>> {
-    block_on(decoded(decoder, chunks)).expect("a picture for each chunk")
+    read: impl FnMut(Arc<dyn VideoFrame>) -> T,
+) -> Vec<T> {
+    block_on(decoded(decoder, chunks, read)).expect("a picture for each chunk")
 }
 
-/// The times of the frames [`frames_decoded`] answers.
+/// The times of the frames that came out of `decoder`, handed every one of `chunks`.
 pub(super) fn times_decoded(decoder: &Decoder, chunks: Vec<EncodedChunk>) -> Vec<Option<i64>> {
-    frames_decoded(decoder, chunks)
-        .iter()
-        .map(|frame| frame.timestamp())
-        .collect()
+    read_decoded(decoder, chunks, |frame| frame.timestamp())
 }
 
 /// The CoreVideo pixel format of `frame`, a decoder's frame.

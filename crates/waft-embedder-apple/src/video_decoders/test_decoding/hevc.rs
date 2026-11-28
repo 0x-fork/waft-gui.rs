@@ -9,7 +9,7 @@ use waft_video_codecs::hevc::test_clip::{CLIP, MAIN_10_CLIP, pictures_of, record
 use waft_video_codecs::hevc::{ParameterSets, is_parameter_set};
 
 use super::{
-    after_start_codes, chunks_of, frames_decoded, options, pixel_format_of, shown_in_order,
+    after_start_codes, chunks_of, options, pixel_format_of, read_decoded, shown_in_order,
     times_decoded,
 };
 use crate::video_decoders::decoder::Decoder;
@@ -58,18 +58,25 @@ fn a_stream_after_lengths_with_its_record_comes_out_the_same() {
 fn a_main_10_stream_comes_out_in_order_in_p010() {
     let setup = VideoStreamSetup::Hevc(NalFormat::StartCodes(None));
     let decoder = Decoder::open(setup, &options()).expect("a decoder");
-    let frames = frames_decoded(
+    let frames = read_decoded(
         &decoder,
         chunks(MAIN_10_CLIP, &MAIN_10_SHOWN_AT, after_start_codes),
+        |frame| {
+            let size = (frame.width(), frame.height());
+            let layout = (pixel_format_of(&frame), frame.hardware_buffer().format());
+            (frame.timestamp(), size, layout)
+        },
     );
-    let times: Vec<Option<i64>> = frames.iter().map(|frame| frame.timestamp()).collect();
+    let times: Vec<Option<i64>> = frames.iter().map(|(time, _, _)| *time).collect();
     assert_eq!(times, shown_in_order(12));
-    for frame in &frames {
-        assert_eq!((frame.width(), frame.height()), (320, 240));
+    for (_, size, layout) in frames {
+        assert_eq!(size, (320, 240));
         assert_eq!(
-            pixel_format_of(frame),
-            kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            layout,
+            (
+                kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+                HardwareBufferFormat::P010
+            )
         );
-        assert_eq!(frame.hardware_buffer().format(), HardwareBufferFormat::P010);
     }
 }

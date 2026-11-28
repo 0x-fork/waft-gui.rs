@@ -37,11 +37,14 @@ fn opened(setup: VideoStreamSetup) -> Option<Decoder> {
     }
 }
 
-/// The frames of the clip; none where the decoder ended at the first chunk finding VideoToolbox
-/// has no AV1 decoder.
-fn frames_of_the_clip(decoder: &Decoder) -> Option<Vec<Arc<dyn VideoFrame>>> {
-    match block_on(decoded(decoder, chunks())) {
-        Ok(frames) => Some(frames),
+/// What `read` takes of each frame of the clip; none where the decoder ended at the first chunk
+/// finding VideoToolbox has no AV1 decoder.
+fn read_of_the_clip<T>(
+    decoder: &Decoder,
+    read: impl FnMut(Arc<dyn VideoFrame>) -> T,
+) -> Option<Vec<T>> {
+    match block_on(decoded(decoder, chunks(), read)) {
+        Ok(taken) => Some(taken),
         Err(error) => match now(decoder.ended()) {
             Some(DecoderError::Unsupported(why)) => no_decoder(&why),
             _ => panic!("a picture for each chunk: {error}"),
@@ -59,15 +62,19 @@ fn a_stream_with_no_record_comes_out_in_order_from_its_first_key_frame() {
     let Some(decoder) = opened(VideoStreamSetup::Av1(None)) else {
         return;
     };
-    let Some(frames) = frames_of_the_clip(&decoder) else {
+    let read = |frame: Arc<dyn VideoFrame>| {
+        let size = (frame.width(), frame.height());
+        (frame.timestamp(), size, pixel_format_of(&frame))
+    };
+    let Some(frames) = read_of_the_clip(&decoder, read) else {
         return;
     };
-    let times: Vec<Option<i64>> = frames.iter().map(|frame| frame.timestamp()).collect();
+    let times: Vec<Option<i64>> = frames.iter().map(|(time, _, _)| *time).collect();
     assert_eq!(times, shown_in_order(12), "a picture for each chunk");
-    for frame in &frames {
-        assert_eq!((frame.width(), frame.height()), (320, 240));
+    for (_, size, pixel_format) in frames {
+        assert_eq!(size, (320, 240));
         assert_eq!(
-            pixel_format_of(frame),
+            pixel_format,
             kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         );
     }
@@ -81,8 +88,8 @@ fn a_stream_with_its_files_record_decodes_in_hardware_from_the_start() {
         return;
     };
     assert_eq!(decoder.kind(), CodecKind::Hardware);
-    let frames = frames_of_the_clip(&decoder).expect("a decoder opened has its session");
-    let times: Vec<Option<i64>> = frames.iter().map(|frame| frame.timestamp()).collect();
+    let times = read_of_the_clip(&decoder, |frame| frame.timestamp())
+        .expect("a decoder opened has its session");
     assert_eq!(times, shown_in_order(12));
 }
 
