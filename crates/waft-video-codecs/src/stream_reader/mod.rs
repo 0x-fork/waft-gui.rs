@@ -189,17 +189,45 @@ mod tests {
         let counts: Vec<i64> = places.iter().map(|place| place.count).collect();
         assert_eq!(counts, (0..12).collect::<Vec<i64>>());
         assert!(places[0].begins_sequence && !places[1].begins_sequence);
+        let key = vp9::KeyFrame::of_chunk(chunks[0])
+            .unwrap()
+            .expect("a key frame");
+        let made = vp9::Record::of_key_frame(&key).unwrap();
         let description = reader.description().unwrap().expect("whole");
         assert!(matches!(
             description.configuration,
             Configuration::Vp9 {
+                record,
                 size: PictureSize {
                     width: 320,
                     height: 240
                 },
-                ..
-            }
+            } if record == made
         ));
+    }
+
+    #[test]
+    fn a_vp9_stream_with_its_files_record_is_described_with_that_record() {
+        let chunks = vp9::test_clip::chunks_of_the_clip();
+        let key = vp9::KeyFrame::of_chunk(chunks[0])
+            .unwrap()
+            .expect("a key frame");
+        let files = vp9::Record {
+            level: 20,
+            ..vp9::Record::of_key_frame(&key).unwrap()
+        };
+        let mut reader = reader_for(VideoStreamSetup::Vp9(Some(files.to_bytes()))).unwrap();
+        assert!(
+            reader.description().unwrap().is_none(),
+            "the size comes with the key frame"
+        );
+        reader.read(chunks[0]).unwrap();
+        let description = reader.description().unwrap().expect("whole");
+        assert!(matches!(
+            description.configuration,
+            Configuration::Vp9 { record, .. } if record == files
+        ));
+        assert_eq!(description.facts.level, Some(20));
     }
 
     #[test]
