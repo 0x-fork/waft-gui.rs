@@ -29,10 +29,7 @@ use waft_cupertino::{
     CupertinoApp, CupertinoButton, CupertinoNavigationBar, CupertinoPageRoute,
     CupertinoPageScaffold, CupertinoTextField, ObstructingPreferredSizeWidgetRef,
 };
-use waft_embedder::{
-    IconImage, RequestId, ViewError, ViewFocusDirection, ViewFocusState, ViewId, ViewRef,
-    WindowConfig,
-};
+use waft_embedder::{IconImage, RequestId, ViewError, ViewId, ViewRef, WindowConfig};
 use waft_painting::EdgeInsetsGeometry;
 use waft_widgets::{
     BuildContext, Builder, IntoWidget, ListView, MediaQuery, MultiViewApp, Navigator, Padding,
@@ -278,10 +275,15 @@ fn bring_another_forward(app: &mut App, this: ViewId) {
         println!("views: no other view to bring forward");
         return;
     };
+    let Some(window) = other.window() else {
+        println!(
+            "views: view {} is in no window to bring forward",
+            other.id().0
+        );
+        return;
+    };
     println!("views: bringing view {} forward", other.id().0);
-    other
-        .host()
-        .request_focus_change(ViewFocusState::Focused, ViewFocusDirection::Undefined);
+    window.activate();
 }
 
 /// Pushes a second screen, with a field of its own, over view `number`'s first, from `context`.

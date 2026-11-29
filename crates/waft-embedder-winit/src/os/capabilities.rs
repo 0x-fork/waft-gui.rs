@@ -161,6 +161,12 @@ pub(crate) trait WindowChrome {
         window.focus_window();
     }
 
+    /// Flutter's embedder's answer to a request for the focus of the view in `window` on this
+    /// system: the keys go to the view, within what the system lets the app focus, and the window
+    /// is not brought forward. Nothing where Flutter's embedder does nothing, as its GTK one does
+    /// not.
+    fn focus(_window: &dyn Window) {}
+
     /// The app's icon at the size of winit's window icon, the title bar's, which a window shows
     /// where its configuration names none: on Windows the one its executable carries. None where
     /// the system shows the app's icon itself, or finds none, which leaves the window winit's.

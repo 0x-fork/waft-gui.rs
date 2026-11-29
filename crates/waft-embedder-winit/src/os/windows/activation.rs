@@ -2,13 +2,16 @@
 //! `HWNDMessageHandler::Activate`. Windows gives the foreground only to a process the user is
 //! working with, or one such a process let take it; asked by any other, `SetForegroundWindow`
 //! leaves the foreground where it is and flashes the window's taskbar button instead, which draws
-//! the user's attention to it.
+//! the user's attention to it. And the keys given to a window, as Flutter's `FlutterWindow::Focus`
+//! gives them: `SetFocus` moves them among the windows of the app's thread, and activates one of
+//! them only within what Windows lets the app, so it never takes the foreground.
 //!
 //! The invariant a later editor could break: nothing here gets round that rule. winit's
 //! `focus_window` does, faking an Alt key press so that the system takes the app for the one the
 //! user is working with, which is what the rule forbids.
 
 use windows::Win32::Foundation::HWND;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     HWND_TOP, IsIconic, IsWindowVisible, SW_RESTORE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
     SetWindowPos, ShowWindow,
@@ -31,4 +34,10 @@ pub(super) fn activate(hwnd: HWND) {
         SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
         SetForegroundWindow(hwnd);
     }
+}
+
+/// Gives the keys to `hwnd`, a window of this thread.
+pub(super) fn focus(hwnd: HWND) {
+    // SAFETY: the call takes the window's handle alone, and a handle no longer valid only fails it.
+    unsafe { SetFocus(hwnd.0) };
 }

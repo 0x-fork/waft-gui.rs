@@ -250,7 +250,9 @@ pub trait ViewHost {
     fn activate_system_cursor(&self, device: i64, kind: SystemMouseCursorKind);
 
     /// Flutter's `PlatformDispatcher.requestViewFocusChange` for this view: asks the system to move
-    /// the focus to it, or away from it. A host whose system has no focus to move ignores it.
+    /// the input focus to it, or away from it. A host whose system has no focus to move ignores
+    /// it. The view's window is not brought forward:
+    /// [`HostWindow::activate`](crate::HostWindow::activate) does that.
     fn request_focus_change(&self, state: ViewFocusState, direction: ViewFocusDirection);
 
     /// Informs the host of whether or not the framework will handle back events in this view

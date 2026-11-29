@@ -1,7 +1,7 @@
 //! What a window's configuration asks of AppKit beyond winit's attributes: its shadow, its keys
 //! offered to the framework before the menu bar, presence on every Space, the glass or blur behind a see-through window, and, for a window that never
-//! becomes key, the pointer's moves. And a window brought forward, as Flutter's macOS embedder
-//! brings one.
+//! becomes key, the pointer's moves. And a window brought forward and a view focused, as Flutter's
+//! macOS embedder does each.
 
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, MainThreadMarker};
@@ -75,6 +75,16 @@ impl WindowChrome for AppKit {
         #[allow(deprecated)]
         NSApplication::sharedApplication(main_thread).activateIgnoringOtherApps(true);
         ns_window.makeKeyAndOrderFront(None);
+    }
+
+    /// Flutter's `-[FlutterEngine onFocusChangeRequest:]`: the view becomes the window's first
+    /// responder and the window key, with the application neither activated nor reordered.
+    fn focus(window: &dyn Window) {
+        let (Some(view), Some(ns_window)) = (ns_view(window), ns_window(window)) else {
+            return;
+        };
+        ns_window.makeFirstResponder(Some(&view));
+        ns_window.makeKeyWindow();
     }
 }
 

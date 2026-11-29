@@ -2,7 +2,7 @@
 //! another writer's change without reading the clipboard (`clipboard/text.rs`), Win32's menus at a
 //! point and icons in the notification area (`menus`), the shell's file dialogs (`file_dialogs`),
 //! whose loops run from the embedder's hidden window (`hidden_window`), the shell's opener
-//! (`opener`), a window brought to the front as Windows lets an app (`activation`), WinRT's toasts
+//! (`opener`), a window brought to the front as Windows lets an app, and the keys given to one (`activation`), WinRT's toasts
 //! (`notifications`), the console of the process that started a GUI program (`console`), the app's
 //! icon in its executable's resources, which app the taskbar takes the process and each window for
 //! (`app_identity`), DirectComposition's composition layers beneath a view drawn on a visual of its
@@ -179,6 +179,13 @@ impl WindowChrome for Windows {
     fn activate(window: &dyn Window) {
         if let Some(hwnd) = hwnd(window) {
             activation::activate(hwnd);
+        }
+    }
+
+    /// Flutter's `FlutterWindow::Focus` (`activation`).
+    fn focus(window: &dyn Window) {
+        if let Some(hwnd) = hwnd(window) {
+            activation::focus(hwnd);
         }
     }
 
