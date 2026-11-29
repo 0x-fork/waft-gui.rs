@@ -103,6 +103,7 @@ pub struct TestWindow {
     shown: Cell<bool>,
     closes: Cell<u32>,
     drags: Cell<u32>,
+    activations: Cell<u32>,
     minimized: Cell<bool>,
     maximized: Cell<bool>,
     fullscreen: Cell<bool>,
@@ -130,6 +131,7 @@ impl TestWindow {
                 config,
                 closes: Cell::new(0),
                 drags: Cell::new(0),
+                activations: Cell::new(0),
                 minimized: Cell::new(false),
                 maximized: Cell::new(false),
                 fullscreen: Cell::new(false),
@@ -173,6 +175,11 @@ impl TestWindow {
     /// How many times the window was dragged.
     pub fn drags(&self) -> u32 {
         self.drags.get()
+    }
+
+    /// How many times the window was asked to be activated.
+    pub fn activations(&self) -> u32 {
+        self.activations.get()
     }
 
     /// The window is minimized, or restored, from now on.
@@ -223,6 +230,12 @@ impl HostWindow for TestWindow {
 
     fn hide(&self) {
         self.shown.set(false);
+    }
+
+    /// Restored where it is minimized, and counted.
+    fn activate(&self) {
+        self.minimized.set(false);
+        self.activations.set(self.activations.get() + 1);
     }
 
     fn is_minimized(&self) -> bool {

@@ -146,7 +146,7 @@ mod tests {
     use std::cell::RefCell;
     use std::time::Duration;
 
-    use waft_embedder::{EmbedderClient, ViewId, WindowConfig};
+    use waft_embedder::{EmbedderClient, HostWindow, ViewId, WindowConfig};
     use waft_test::{TestPlatform, TestView, TestWindow};
 
     use super::*;
@@ -200,6 +200,32 @@ mod tests {
             [Some(false), Some(true)],
             "rebuilt at the change"
         );
+    }
+
+    #[test]
+    fn content_activates_the_window_it_is_in() {
+        let window = TestWindow::around(
+            TestView::new(300.0, 200.0).with_id(ViewId(1)),
+            WindowConfig::default(),
+        );
+        window.set_minimized(true);
+        let platform = TestPlatform::new().with_view(Rc::clone(window.test_view()) as ViewRef);
+        let mut tester = WidgetTester::for_app(platform);
+        let content = Builder::new(|app, context| {
+            WindowScope::of(app, context).activate();
+            SizedBox::new().into_widget()
+        })
+        .into_widget();
+        tester.update(|app| {
+            crate::binding::run_widget(
+                app,
+                MultiViewApp::new(move |_app, _view| Some(content.clone())).into_widget(),
+            );
+        });
+        tester.pump_by(Duration::ZERO);
+
+        assert_eq!(window.activations(), 1);
+        assert!(!window.is_minimized(), "a minimized window returns");
     }
 
     #[test]

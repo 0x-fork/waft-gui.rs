@@ -248,6 +248,13 @@ pub trait HostWindow: 'static {
     /// Takes the window off the screen, kept; nothing on Android, whose task is never hidden.
     fn hide(&self);
 
+    /// Flutter `WindowController.activate`: requests that the window be displayed in its current
+    /// size and position. The platform may also give the window input focus and bring it to the
+    /// top of the window stack, as far as it lets the app: where it keeps the foreground for the
+    /// app the user is working with, as Windows does, the window's taskbar button flashes instead.
+    /// If the window is minimized, it returns to the size and position it had before.
+    fn activate(&self);
+
     /// Flutter `WindowController.isMinimized`; macOS `isMiniaturized`, Windows `IsIconic`.
     /// `false` where the system does not tell a client, as Wayland does not.
     fn is_minimized(&self) -> bool;

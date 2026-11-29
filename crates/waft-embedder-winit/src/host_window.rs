@@ -206,6 +206,13 @@ impl HostWindow for WinitWindow {
         self.ask_visible(false);
     }
 
+    /// The system's own way (`WindowChrome::activate`).
+    fn activate(&self) {
+        if let Some(window) = self.window.upgrade() {
+            System::activate(&*window);
+        }
+    }
+
     /// winit's answer, the system's: never on Wayland, which does not tell a client.
     fn is_minimized(&self) -> bool {
         self.window

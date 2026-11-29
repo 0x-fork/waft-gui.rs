@@ -1,12 +1,13 @@
 //! What a window's configuration asks of AppKit beyond winit's attributes: its shadow, its keys
 //! offered to the framework before the menu bar, presence on every Space, the glass or blur behind a see-through window, and, for a window that never
-//! becomes key, the pointer's moves.
+//! becomes key, the pointer's moves. And a window brought forward, as Flutter's macOS embedder
+//! brings one.
 
-use objc2::AnyThread;
 use objc2::runtime::AnyObject;
+use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{
-    NSGlassEffectViewStyle, NSTrackingArea, NSTrackingAreaOptions, NSVisualEffectMaterial,
-    NSVisualEffectState, NSWindowCollectionBehavior,
+    NSApplication, NSGlassEffectViewStyle, NSTrackingArea, NSTrackingAreaOptions,
+    NSVisualEffectMaterial, NSVisualEffectState, NSWindowCollectionBehavior,
 };
 use waft_embedder::{MacosTitleBar, TitleBarAction, WindowBackground, WindowConfig};
 use winit::event_loop::ActiveEventLoop;
@@ -61,6 +62,19 @@ impl WindowChrome for AppKit {
         ) {
             set_backdrop(window, Some(&backdrop_of(config.background)));
         }
+    }
+
+    /// Flutter's `InternalFlutter_Window_Activate`: the application comes forward, and the window
+    /// becomes key in front, out of the Dock where it is minimized. winit's `focus_window` makes
+    /// the same calls, but not for a minimized window.
+    fn activate(window: &dyn Window) {
+        let (Some(main_thread), Some(ns_window)) = (MainThreadMarker::new(), ns_window(window))
+        else {
+            return;
+        };
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(main_thread).activateIgnoringOtherApps(true);
+        ns_window.makeKeyAndOrderFront(None);
     }
 }
 

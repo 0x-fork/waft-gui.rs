@@ -25,8 +25,8 @@ use std::rc::Rc;
 
 use waft_cupertino::{CupertinoButton, CupertinoTheme, CupertinoThemeData};
 use waft_embedder::{
-    Brightness, Color, LinuxWindowConfig, TextDirection, ViewFocusDirection, ViewFocusState,
-    ViewRef, WindowConfig, WindowsRelaunch, WindowsWindowConfig,
+    Brightness, Color, LinuxWindowConfig, TextDirection, ViewRef, WindowConfig, WindowsRelaunch,
+    WindowsWindowConfig,
 };
 use waft_embedder_winit::{LinuxSettings, WindowsSettings, WinitEmbedder, WinitPlatform};
 use waft_foundation::{App, Listener};
@@ -160,7 +160,7 @@ fn show_launched(app: &mut App, launch: Launch) {
 }
 
 /// Brings `view`'s window forward: on Linux with the launch's activation token, which the desktop
-/// asks for; elsewhere by asking for the focus, which on Windows the launch let this process take.
+/// asks for; elsewhere by activating it, which on Windows the launch let this process do.
 fn bring_forward(app: &mut App, view: &ViewRef, activation_token: Option<&str>) {
     let Some(window) = view.window() else {
         return;
@@ -172,9 +172,7 @@ fn bring_forward(app: &mut App, view: &ViewRef, activation_token: Option<&str>) 
         .and_then(WinitPlatform::linux);
     match (linux, activation_token) {
         (Some(linux), Some(token)) => linux.activate(&window, token),
-        _ => view
-            .host()
-            .request_focus_change(ViewFocusState::Focused, ViewFocusDirection::Undefined),
+        _ => window.activate(),
     }
 }
 
