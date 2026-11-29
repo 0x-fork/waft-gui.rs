@@ -1,19 +1,20 @@
 //! Windows: what winit covers by itself, the clipboard's sequence number, which tells the app
 //! another writer's change without reading the clipboard (`clipboard/text.rs`), Win32's menus at a
-//! point and icons in the notification area (`menus`), the shell's file dialogs
-//! (`file_dialogs`), whose loops run from the embedder's hidden window (`hidden_window`), the
-//! shell's opener (`opener`), WinRT's toasts (`notifications`), the console of the process that
-//! started a GUI program (`console`), the app's icon in its executable's resources, which app the
-//! taskbar takes the process and each window for (`app_identity`), DirectComposition's
-//! composition layers beneath a view drawn on a visual of its own (`composition`), over textures
-//! shared by NT handle (`shared_textures`), each display's refreshes (`display_links`), Media
-//! Foundation's H.264 decoder (`video_decoders`), and the LUID of the adapter a device runs on
-//! (`adapters`).
+//! point and icons in the notification area (`menus`), the shell's file dialogs (`file_dialogs`),
+//! whose loops run from the embedder's hidden window (`hidden_window`), the shell's opener
+//! (`opener`), a window brought to the front as Windows lets an app, and the keys given to one (`activation`), WinRT's toasts
+//! (`notifications`), the console of the process that started a GUI program (`console`), the app's
+//! icon in its executable's resources, which app the taskbar takes the process and each window for
+//! (`app_identity`), DirectComposition's composition layers beneath a view drawn on a visual of its
+//! own (`composition`), over textures shared by NT handle (`shared_textures`), each display's
+//! refreshes (`display_links`), Media Foundation's H.264 decoder (`video_decoders`), and the LUID
+//! of the adapter a device runs on (`adapters`).
 
 // Win32 is reached through system calls, which Rust reaches through `unsafe`; this module and its
 // children are the one place on Windows that writes it.
 #![allow(unsafe_code)]
 
+mod activation;
 mod adapters;
 mod app_identity;
 mod composition;
@@ -170,6 +171,22 @@ impl WindowChrome for Windows {
 
     fn set_taskbar_icon(window: &dyn Window, icon: Option<&IconImage>) {
         window.set_taskbar_icon(taskbar_icon(icon));
+    }
+
+    /// Chromium's activation (`activation`), where Flutter only restores the window
+    /// (`ShowWindow(SW_RESTORE)`), and winit's `focus_window` fakes a key press to take the
+    /// foreground.
+    fn activate(window: &dyn Window) {
+        if let Some(hwnd) = hwnd(window) {
+            activation::activate(hwnd);
+        }
+    }
+
+    /// Flutter's `FlutterWindow::Focus` (`activation`).
+    fn focus(window: &dyn Window) {
+        if let Some(hwnd) = hwnd(window) {
+            activation::focus(hwnd);
+        }
     }
 
     fn title_bar_double_click_action() -> TitleBarAction {

@@ -19,8 +19,8 @@ use std::rc::Rc;
 
 use waft_cupertino::{CupertinoApp, CupertinoTextField};
 use waft_embedder::{
-    AppExitType, CheckState, Color, IconImage, MenuEntry, MenuItem, MenuItemCheck, Offset,
-    ViewFocusDirection, ViewFocusState, ViewId, WindowConfig,
+    AppExitType, CheckState, Color, IconImage, MenuEntry, MenuItem, MenuItemCheck, Offset, ViewId,
+    WindowConfig,
 };
 use waft_embedder_winit::{LinuxSettings, WinitEmbedder};
 use waft_foundation::{App, Entity, VoidCallback};
@@ -222,15 +222,12 @@ fn choose(choices: &Entity<Choices>, what: &'static str) -> VoidCallback {
     })
 }
 
-/// Shows the app's window and gives it the focus, which brings it in front.
+/// Shows the app's window and activates it, which brings it in front.
 fn bring_window_forward(app: &mut App) {
     let platform = app.platform();
-    for view in platform.views() {
-        if let Some(window) = view.window() {
-            window.show();
-        }
-        view.host()
-            .request_focus_change(ViewFocusState::Focused, ViewFocusDirection::Undefined);
+    for window in platform.views().iter().filter_map(|view| view.window()) {
+        window.show();
+        window.activate();
     }
 }
 

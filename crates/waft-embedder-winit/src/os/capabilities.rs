@@ -122,7 +122,8 @@ pub(crate) trait WindowMotion {
     }
 }
 
-/// What a window's configuration asks for beyond what winit's attributes carry.
+/// What a window's configuration asks for beyond what winit's attributes carry, and how a window is
+/// brought forward.
 pub(crate) trait WindowChrome {
     /// Whether a window is made hidden and shown, as the app asked, once its view's first frame
     /// is presented, as Flutter's Windows embedder does: where a window shown at once would show
@@ -152,6 +153,19 @@ pub(crate) trait WindowChrome {
     /// it take the focus the desktop meant for that launch; nothing where the system has no such
     /// token.
     fn activate_with_token(_window: &dyn Window, _token: &str) {}
+
+    /// Flutter's `WindowController.activate` on this system (`HostWindow::activate`): winit's
+    /// `focus_window` where the system has nothing of its own, which brings a window forward on
+    /// X11 unless it is minimized, and does nothing on Wayland.
+    fn activate(window: &dyn Window) {
+        window.focus_window();
+    }
+
+    /// Flutter's embedder's answer to a request for the focus of the view in `window` on this
+    /// system: the keys go to the view, within what the system lets the app focus, and the window
+    /// is not brought forward. Nothing where Flutter's embedder does nothing, as its GTK one does
+    /// not.
+    fn focus(_window: &dyn Window) {}
 
     /// The app's icon at the size of winit's window icon, the title bar's, which a window shows
     /// where its configuration names none: on Windows the one its executable carries. None where

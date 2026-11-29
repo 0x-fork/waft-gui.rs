@@ -183,7 +183,7 @@ Ported against: ed2132410ee94b5a590cb7f67cee7a6ea9101a60
 
 - Change: Waft does not port Flutter's windowing API, `widgets/_window.dart`'s `WindowController`, `WindowingOwner`, `RegularWindow` and their archetypes.
   Reason: platform — it is experimental and desktop-only, the app making each window through a controller it holds, with nothing for the views a system makes or restores, as Android brings a task back from Recents and iOS a scene; Waft's one model is a view, asked for or not, arriving with what it is for.
-  Affect: an app asks for a window with `Platform::request_view` and builds it in a `MultiViewApp`; what Flutter's controller gives, a window's frame, title, minimizing and closing, the content reaches through `WindowScope`.
+  Affect: an app asks for a window with `Platform::request_view` and builds it in a `MultiViewApp`; what Flutter's controller gives, a window's frame, title, minimizing, activating (`HostWindow::activate`, Flutter's `activate`) and closing, the content reaches through `WindowScope`.
 
 ## widgets/composition_layer_view.rs → platform views (`AndroidView`, `UiKitView`, `Texture`)
 

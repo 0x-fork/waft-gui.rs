@@ -1,15 +1,24 @@
 //! Which view has the focus: the framework's requests to focus a view, which the event loop
-//! honours as Flutter's macOS embedder does, and the system's focus changes, which it reports.
+//! honours as Flutter's embedder on each system does, and the system's focus changes, which it
+//! reports.
+//!
+//! The invariant a later editor could break: a view's focus is the keys, never the window's
+//! activation. A request moves the keys to the view within what the system lets the app focus,
+//! and never takes the foreground from another app; bringing a window forward is
+//! `HostWindow::activate`.
 
 use waft_embedder::{ViewFocusDirection, ViewFocusEvent, ViewFocusState, ViewId};
 use winit::window::Window;
 
-/// Focuses `window`, the view's, if `request` asks for the focus and it does not have it; a
-/// request to give the focus up is ignored, as Flutter's macOS embedder ignores it. The system's
-/// focus event reports the result.
+use crate::os::System;
+use crate::os::capabilities::WindowChrome;
+
+/// Gives the keys to `window`, the view's, if `request` asks for the focus (`WindowChrome::focus`);
+/// a request to give the focus up is ignored, as Flutter's macOS embedder ignores it, and its
+/// framework never sends one. The system's focus event reports the result.
 pub(crate) fn focus_window_if_asked(request: &ViewFocusEvent, window: &dyn Window) {
-    if request.state == ViewFocusState::Focused && !window.has_focus() {
-        window.focus_window();
+    if request.state == ViewFocusState::Focused {
+        System::focus(window);
     }
 }
 

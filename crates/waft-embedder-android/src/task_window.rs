@@ -251,6 +251,11 @@ impl HostWindow for TaskWindow {
 
     fn hide(&self) {}
 
+    /// Brings the task forward, as showing it does.
+    fn activate(&self) {
+        self.move_to_front();
+    }
+
     /// Whether the system gives the view no window now: the task is in the background, or its
     /// activity is being made again.
     fn is_minimized(&self) -> bool {
