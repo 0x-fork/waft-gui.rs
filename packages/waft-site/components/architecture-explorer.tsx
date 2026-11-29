@@ -10,7 +10,6 @@ interface LayerSpec {
   step: string;
   label: string;
   title: string;
-  summary: string;
   docsHref: string;
   docsLabel: string;
   icon: 'kits' | 'engine' | 'embedder' | 'gpu';
@@ -22,8 +21,6 @@ const LAYERS: LayerSpec[] = [
     step: '01',
     label: 'KITS',
     title: 'Design System Kits',
-    summary:
-      'Ordinary Cargo crates built on Waft widgets. Use a full kit, mix controls across kits, or fork one crate for your own design system.',
     docsHref: '/docs/kits',
     docsLabel: 'UI kits guide',
     icon: 'kits',
@@ -37,9 +34,7 @@ const LAYERS: LayerSpec[] = [
   {
     step: '02',
     label: 'ENGINE',
-    title: 'Flutter-Model Widget & Layout Pipeline',
-    summary:
-      'Widgets, elements, box and sliver layout, multi-touch gesture arena, IME text input, and generational arena handles without borrow-checker gymnastics.',
+    title: 'Widget & Layout',
     docsHref: '/docs/architecture',
     docsLabel: 'Architecture guide',
     icon: 'engine',
@@ -53,9 +48,7 @@ const LAYERS: LayerSpec[] = [
   {
     step: '03',
     label: 'BOUNDARY',
-    title: 'Embedder Trait Boundary',
-    summary:
-      'Platform, View, and host services expressed as pure Rust traits in waft-embedder. Swap hosts freely or embed Waft inside any engine or WASI sandbox.',
+    title: 'Embedding',
     docsHref: '/docs/embedder',
     docsLabel: 'Embedder guide',
     icon: 'embedder',
@@ -68,9 +61,7 @@ const LAYERS: LayerSpec[] = [
   {
     step: '04',
     label: 'GPU & HOSTS',
-    title: 'Pure Rust GPU Compositor (valo + wgpu)',
-    summary:
-      'Direct Metal, Vulkan, DX12, and WebGPU rendering with zero C++ build scripts across desktop, mobile, browser, and WASI targets.',
+    title: 'GPU Compositor',
     docsHref: '/docs/reference',
     docsLabel: 'All crates',
     icon: 'gpu',
@@ -94,45 +85,29 @@ export function ArchitectureExplorer() {
   return (
     <section className="px-4 py-16 sm:px-6 sm:py-20">
       <div className="mx-auto max-w-[1160px]">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2
-            className="text-[32px] leading-[1.08] font-semibold tracking-[-0.03em] sm:text-[42px]"
-            style={{ color: 'var(--site-ink)' }}
-          >
-            Ordinary Cargo crates.
-            <br />
-            Clean trait boundary at the bottom.
-          </h2>
-
-          <Link
-            href="/docs/reference"
-            className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-[13px] font-medium transition hover:opacity-80"
-            style={{
-              background: 'var(--site-card)',
-              borderColor: 'var(--site-hairline-strong)',
-              color: 'var(--site-ink)',
-            }}
-          >
-            Browse all crates on docs.rs
-            <ArrowUpRight className="size-3.5" />
-          </Link>
-        </div>
+        <h2
+          className="text-[32px] leading-[1.08] font-semibold tracking-[-0.03em] sm:text-[42px]"
+          style={{ color: 'var(--site-ink)' }}
+        >
+          Ordinary Cargo crates.
+          <br />
+          Clean trait boundary.
+        </h2>
 
         {/* Full-width 4-layer stack map — every layer visible at once, zero code walls */}
-        <div className="mt-10 flex flex-col gap-3.5">
+        <div className="mt-10 flex flex-col gap-3">
           {LAYERS.map((layer) => (
             <div
               key={layer.step}
-              className="grid grid-cols-1 items-center gap-5 rounded-2xl border p-5 sm:p-6 lg:grid-cols-12"
+              className="grid grid-cols-1 items-center gap-4 rounded-2xl border px-4 py-4 sm:px-5 lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)_auto] lg:gap-x-8 lg:py-4"
               style={{
                 background: 'var(--site-card)',
                 borderColor: 'var(--site-hairline-strong)',
               }}
             >
-              {/* Left 5 cols: Layer identity + 1-line role */}
-              <div className="flex items-start gap-3.5 lg:col-span-5">
+              <div className="flex items-center gap-3">
                 <span
-                  className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-xl"
+                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl"
                   style={{
                     background: 'var(--site-accent-soft)',
                     color: 'var(--site-accent)',
@@ -140,68 +115,62 @@ export function ArchitectureExplorer() {
                 >
                   <LayerIcon kind={layer.icon} />
                 </span>
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-2 font-mono text-[11px] font-semibold tracking-[0.06em]">
                     <span style={{ color: 'var(--site-accent)' }}>{layer.step}</span>
                     <span style={{ color: 'var(--site-subtle)' }}>{layer.label}</span>
                   </div>
                   <h3
-                    className="mt-0.5 text-[17px] font-semibold tracking-[-0.015em]"
+                    className="text-[16px] leading-snug font-semibold tracking-[-0.015em]"
                     style={{ color: 'var(--site-ink)' }}
                   >
                     {layer.title}
                   </h3>
-                  <p className="mt-1 text-[13.5px] leading-[1.5]" style={{ color: 'var(--site-muted)' }}>
-                    {layer.summary}
-                  </p>
                 </div>
               </div>
 
-              {/* Right 7 cols: Clickable crate pills (linking directly to docs.rs) + guide link */}
-              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center lg:col-span-7 lg:pl-4">
-                <div className="flex flex-wrap gap-2">
-                  {layer.crates.map((crate) =>
-                    crate.href ? (
-                      <a
-                        key={crate.name}
-                        href={crate.href}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-[12px] font-medium transition hover:border-stone-400"
-                        style={{
-                          background: 'var(--site-surface)',
-                          borderColor: 'var(--site-hairline-strong)',
-                          color: 'var(--site-ink)',
-                        }}
-                      >
-                        <span>{crate.name}</span>
-                        <ExternalLink className="size-3" style={{ color: 'var(--site-subtle)' }} />
-                      </a>
-                    ) : (
-                      <span
-                        key={crate.name}
-                        className="inline-flex items-center rounded-lg border px-3 py-1.5 font-mono text-[12px]"
-                        style={{
-                          background: 'var(--site-surface)',
-                          borderColor: 'var(--site-hairline)',
-                          color: 'var(--site-muted)',
-                        }}
-                      >
-                        {crate.name}
-                      </span>
-                    ),
-                  )}
-                </div>
-
-                <Link
-                  href={layer.docsHref}
-                  className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium transition hover:opacity-75"
-                  style={{ color: 'var(--site-accent)' }}
-                >
-                  {layer.docsLabel}
-                  <ArrowUpRight className="size-3.5" />
-                </Link>
+              <div className="flex flex-wrap gap-2">
+                {layer.crates.map((crate) =>
+                  crate.href ? (
+                    <a
+                      key={crate.name}
+                      href={crate.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-[12px] font-medium transition hover:border-stone-400"
+                      style={{
+                        background: 'var(--site-surface)',
+                        borderColor: 'var(--site-hairline-strong)',
+                        color: 'var(--site-ink)',
+                      }}
+                    >
+                      <span>{crate.name}</span>
+                      <ExternalLink className="size-3" style={{ color: 'var(--site-subtle)' }} />
+                    </a>
+                  ) : (
+                    <span
+                      key={crate.name}
+                      className="inline-flex items-center rounded-lg border px-3 py-1.5 font-mono text-[12px]"
+                      style={{
+                        background: 'var(--site-surface)',
+                        borderColor: 'var(--site-hairline)',
+                        color: 'var(--site-muted)',
+                      }}
+                    >
+                      {crate.name}
+                    </span>
+                  ),
+                )}
               </div>
+
+              <Link
+                href={layer.docsHref}
+                className="inline-flex items-center gap-1 justify-self-start text-[13px] font-medium transition hover:opacity-75 lg:justify-self-end"
+                style={{ color: 'var(--site-accent)' }}
+              >
+                {layer.docsLabel}
+                <ArrowUpRight className="size-3.5" />
+              </Link>
             </div>
           ))}
         </div>

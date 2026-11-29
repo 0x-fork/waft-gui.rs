@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy, ExternalLink, Layers, Monitor, Smartphone } from 'lucide-react';
+import { ExternalLink, Layers, Monitor, Smartphone } from 'lucide-react';
 import { galleryUrls, githubUrl } from '@/lib/shared';
 import { RustCodeBlock } from '@/components/code-highlight';
 
@@ -10,8 +10,6 @@ type KitId = 'winui' | 'cupertino' | 'material';
 interface KitSpec {
   id: KitId;
   label: string;
-  crateName: string;
-  docsRsUrl: string;
   examplePath: string;
   galleryUrl: string;
   galleryLabel: string;
@@ -22,8 +20,6 @@ const KITS: KitSpec[] = [
   {
     id: 'winui',
     label: 'Fluent / WinUI',
-    crateName: 'waft-winui',
-    docsRsUrl: 'https://docs.rs/waft-winui/latest/waft_winui/',
     examplePath: 'examples/winui_gallery',
     galleryUrl: galleryUrls.winui,
     galleryLabel: 'WinUI Gallery',
@@ -44,8 +40,6 @@ fn main(app: &mut App) {
   {
     id: 'cupertino',
     label: 'Cupertino',
-    crateName: 'waft-cupertino',
-    docsRsUrl: 'https://docs.rs/waft-cupertino/latest/waft_cupertino/',
     examplePath: 'examples/cupertino_gallery',
     galleryUrl: galleryUrls.cupertino,
     galleryLabel: 'Cupertino Gallery',
@@ -67,8 +61,6 @@ fn main(app: &mut App) {
   {
     id: 'material',
     label: 'Material 3',
-    crateName: 'waft-material',
-    docsRsUrl: 'https://docs.rs/waft-material/latest/waft_material/',
     examplePath: 'examples/material_gallery',
     galleryUrl: galleryUrls.material,
     galleryLabel: 'Material Gallery',
@@ -94,17 +86,10 @@ fn main(app: &mut App) {
 
 export function HeroStudio() {
   const [activeKit, setActiveKit] = useState<KitId>('winui');
-  const [copiedCmd, setCopiedCmd] = useState(false);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
 
   const spec = KITS.find((k) => k.id === activeKit) ?? KITS[0];
   const isIframeReady = loadedUrl === spec.galleryUrl;
-
-  const copyCli = () => {
-    void navigator.clipboard?.writeText('cargo waft new notes');
-    setCopiedCmd(true);
-    window.setTimeout(() => setCopiedCmd(false), 1800);
-  };
 
   return (
     <div className="mx-auto w-full max-w-[1160px]">
@@ -151,15 +136,6 @@ export function HeroStudio() {
                     style={{ color: isActive ? 'var(--site-accent)' : 'var(--site-subtle)' }}
                   />
                   <span>{kit.label}</span>
-                  <span
-                    className="hidden rounded px-1.5 py-0.5 font-mono text-[10.5px] sm:inline"
-                    style={{
-                      background: isActive ? 'var(--site-accent-soft)' : 'rgba(20,20,19,0.05)',
-                      color: isActive ? 'var(--site-accent)' : 'var(--site-subtle)',
-                    }}
-                  >
-                    {kit.crateName}
-                  </span>
                 </button>
               );
             })}
@@ -180,26 +156,6 @@ export function HeroStudio() {
               <span>{spec.galleryLabel}</span>
               <ExternalLink className="size-3" />
             </a>
-
-            <button
-              type="button"
-              onClick={copyCli}
-              className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 font-mono text-[11.5px] transition hover:opacity-85"
-              style={{
-                background: 'var(--site-surface-strong)',
-                borderColor: 'var(--site-hairline-strong)',
-                color: 'var(--site-ink)',
-              }}
-              title="Copy cargo waft quickstart command"
-            >
-              <span style={{ color: 'var(--site-accent)' }}>$</span>
-              <span>cargo waft new notes</span>
-              {copiedCmd ? (
-                <Check className="size-3.5 text-emerald-700" />
-              ) : (
-                <Copy className="size-3.5" style={{ color: 'var(--site-subtle)' }} />
-              )}
-            </button>
           </div>
         </div>
 
@@ -218,22 +174,12 @@ export function HeroStudio() {
             </div>
 
             <div
-              className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-[12px]"
+              className="mt-6 flex flex-wrap items-center justify-end gap-2 border-t pt-4 text-[12px]"
               style={{
                 borderColor: 'var(--site-hairline)',
                 color: 'var(--site-muted)',
               }}
             >
-              <a
-                href={spec.docsRsUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono font-medium transition hover:opacity-75"
-                style={{ color: 'var(--site-ink)' }}
-              >
-                <span>docs.rs/{spec.crateName}</span>
-                <ExternalLink className="size-3" />
-              </a>
               <a
                 href={`${githubUrl}/tree/main/${spec.examplePath}`}
                 target="_blank"

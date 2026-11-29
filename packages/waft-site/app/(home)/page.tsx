@@ -1,18 +1,10 @@
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight, ExternalLink } from 'lucide-react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { ArchitectureExplorer } from '@/components/architecture-explorer';
 import { RustCodeBlock, ShellCodeBlock } from '@/components/code-highlight';
-import { DesktopMobileParity } from '@/components/desktop-mobile-parity';
 import { HeroStudio } from '@/components/hero-studio';
 import { RichInterfaces } from '@/components/rich-interfaces';
-import {
-  description,
-  edgedUrl,
-  galleryUrls,
-  githubUrl,
-  headline,
-  waosUrl,
-} from '@/lib/shared';
+import { galleryUrls, githubUrl, headline } from '@/lib/shared';
 
 const HEADLESS_TEST_CODE = `use waft_widgets::testing::test_widgets;
 
@@ -62,15 +54,7 @@ export default function HomePage() {
             </div>
 
             <div className="lg:col-span-4 lg:pb-1">
-              <p
-                className="text-[16px] leading-[1.6]"
-                style={{ color: 'var(--site-muted)' }}
-              >
-                {description}
-              </p>
-
-              {/* Developer CTAs */}
-              <div className="mt-5 flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Link
                   href="/docs/start"
                   className="inline-flex h-10 items-center gap-2 rounded-xl px-4 text-[13.5px] font-medium text-white shadow-xs transition hover:opacity-90"
@@ -94,79 +78,8 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Interactive Design System & Live WebGPU Gallery Studio */}
           <div className="mt-10 sm:mt-12">
             <HeroStudio />
-          </div>
-
-          {/* Live Galleries & Production Strip */}
-          <div
-            className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border px-4 py-3 text-[13px]"
-            style={{
-              background: 'rgba(255, 255, 255, 0.72)',
-              borderColor: 'var(--site-hairline)',
-              color: 'var(--site-muted)',
-            }}
-          >
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              <span className="font-medium" style={{ color: 'var(--site-ink)' }}>
-                Live WebGPU Galleries:
-              </span>
-              <a
-                href={galleryUrls.winui}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 font-mono text-[12px] transition hover:opacity-75"
-                style={{ color: 'var(--site-accent)' }}
-              >
-                <span>winui-gallery</span>
-                <ExternalLink className="size-3" />
-              </a>
-              <a
-                href={galleryUrls.cupertino}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 font-mono text-[12px] transition hover:opacity-75"
-                style={{ color: 'var(--site-accent)' }}
-              >
-                <span>cupertino-gallery</span>
-                <ExternalLink className="size-3" />
-              </a>
-              <a
-                href={galleryUrls.material}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 font-mono text-[12px] transition hover:opacity-75"
-                style={{ color: 'var(--site-accent)' }}
-              >
-                <span>material-gallery</span>
-                <ExternalLink className="size-3" />
-              </a>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span>Built with Waft:</span>
-              <a
-                href={edgedUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium transition hover:opacity-75"
-                style={{ color: 'var(--site-ink)' }}
-              >
-                Edged 2
-                <ArrowUpRight className="size-3.5" style={{ color: 'var(--site-subtle)' }} />
-              </a>
-              <a
-                href={waosUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium transition hover:opacity-75"
-                style={{ color: 'var(--site-ink)' }}
-              >
-                WaOS Built-in Apps
-                <ArrowUpRight className="size-3.5" style={{ color: 'var(--site-subtle)' }} />
-              </a>
-            </div>
           </div>
         </div>
       </section>
@@ -174,10 +87,7 @@ export default function HomePage() {
       {/* 2. Modular Rust Architecture & Clear Embedder Interface */}
       <ArchitectureExplorer />
 
-      {/* 3. Desktop & Mobile First-Class Kits + valo/wgpu Performance */}
-      <DesktopMobileParity />
-
-      {/* 4. Rich Media, Zero-Copy Compositing & Built-in Desktop/Platform Interfaces */}
+      {/* 3. Rich Media, Zero-Copy Compositing & Built-in Desktop/Platform Interfaces */}
       <RichInterfaces />
 
       {/* 5. Headless Testing & cargo waft CLI */}
@@ -214,12 +124,6 @@ export default function HomePage() {
                     Testing guide <ArrowUpRight className="size-3.5" />
                   </Link>
                 </div>
-
-                <p className="mt-2.5 text-[14px] leading-[1.55]" style={{ color: 'var(--site-muted)' }}>
-                  Mount widgets, simulate taps and keyboard shortcuts, and assert UI state in standard{' '}
-                  <code className="font-mono">cargo test</code> with deterministic mocks — no X11, Wayland, or GPU
-                  required on CI.
-                </p>
               </div>
 
               <div className="mt-5">
@@ -248,12 +152,6 @@ export default function HomePage() {
                     CLI &amp; packaging guide <ArrowUpRight className="size-3.5" />
                   </Link>
                 </div>
-
-                <p className="mt-2.5 text-[14px] leading-[1.55]" style={{ color: 'var(--site-muted)' }}>
-                  <code className="font-mono">cargo waft</code> scaffolds projects, checks platform SDKs with{' '}
-                  <code className="font-mono">doctor</code>, launches on desktop or mobile simulators, and produces
-                  signed distributables from a single <code className="font-mono">Cargo.toml</code>.
-                </p>
               </div>
 
               <div className="mt-5">

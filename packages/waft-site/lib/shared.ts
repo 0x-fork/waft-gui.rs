@@ -19,8 +19,6 @@ export const docsRsUrl = 'https://docs.rs/waft';
 export const winuiGalleryUrl = 'https://winui-gallery.waft.rs';
 export const cupertinoGalleryUrl = 'https://cupertino-gallery.waft.rs';
 export const materialGalleryUrl = 'https://material-gallery.waft.rs';
-export const edgedUrl = 'https://edged2.app';
-export const waosUrl = 'https://waos.app';
 
 /** One line pointing an agent at its playbook, optionally tailored to a specific app idea. */
 export function agentPrompt(idea?: string, origin = siteOrigin()): string {
