@@ -463,8 +463,30 @@ impl App {
         handle
     }
 
-    /// The `T` an earlier [`singleton`](App::singleton) call made, or `None` before the
-    /// first one: Dart's `instance` getter of a binding, which reads and never creates.
+    /// Makes `state` the App's one `T`, kept by the App for its whole life: for a `T` the app
+    /// builds itself as it starts, from what only it knows, as a binding sets its `instance` in
+    /// `initInstances`. [`existing_singleton`](App::existing_singleton) reads it back.
+    ///
+    /// # Panics
+    ///
+    /// Where the App has a `T` already: one `T` per App.
+    #[track_caller]
+    pub fn set_singleton<T: 'static>(&mut self, state: T) -> Handle<T> {
+        assert!(
+            self.existing_singleton::<T>().is_none(),
+            "the App has a {} already",
+            std::any::type_name::<T>()
+        );
+        let singleton = self.create(state);
+        let handle = singleton.handle();
+        self.singletons
+            .insert(std::any::TypeId::of::<T>(), singleton.to_any());
+        handle
+    }
+
+    /// The `T` an earlier [`singleton`](App::singleton) or [`set_singleton`](App::set_singleton)
+    /// call made, or `None` before the first one: Dart's `instance` getter of a binding, which
+    /// reads and never creates.
     pub fn existing_singleton<T: 'static>(&self) -> Option<Handle<T>> {
         self.singletons
             .get(&std::any::TypeId::of::<T>())
@@ -901,6 +923,28 @@ mod tests {
         drop(counter_ref);
         cell.checkpoint();
         assert_eq!(cell.borrow().handle::<Counter>(id), None, "stale");
+    }
+
+    #[test]
+    fn a_singleton_the_app_made_is_the_one_read_back() {
+        let cell = AppCell::new();
+        let mut app = cell.borrow_mut();
+
+        let set = app.set_singleton(Counter(7));
+
+        assert_eq!(app.existing_singleton::<Counter>(), Some(set));
+        assert_eq!(app.get(set).0, 7);
+        let asked: Handle<Counter> = app.singleton();
+        assert_eq!(asked, set, "asking makes no second one");
+    }
+
+    #[test]
+    #[should_panic(expected = "already")]
+    fn a_second_singleton_of_a_type_is_refused() {
+        let cell = AppCell::new();
+        let mut app = cell.borrow_mut();
+        app.set_singleton(Counter(1));
+        app.set_singleton(Counter(2));
     }
 
     #[test]
