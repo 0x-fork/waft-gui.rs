@@ -449,23 +449,21 @@ impl App {
         }
     }
 
-    /// One `T` per App (`SchedulerBinding.instance`, `kAlwaysCompleteAnimation`), kept by the
-    /// App for its whole life.
+    /// The App's one `T`, made with its default the first time it is asked for
+    /// (`SchedulerBinding.instance`, `kAlwaysCompleteAnimation`) and kept by the App for its
+    /// whole life: [`get_singleton`](App::get_singleton), or [`set_singleton`](App::set_singleton)
+    /// with `T::default()`, as `OnceLock::get_or_init` is its `get` or its `set`.
     #[track_caller]
     pub fn singleton<T: 'static + Default>(&mut self) -> Handle<T> {
-        if let Some(existing) = self.existing_singleton() {
-            return existing;
+        match self.get_singleton() {
+            Some(existing) => existing,
+            None => self.set_singleton(T::default()),
         }
-        let singleton = self.create(T::default());
-        let handle = singleton.handle();
-        self.singletons
-            .insert(std::any::TypeId::of::<T>(), singleton.to_any());
-        handle
     }
 
     /// Makes `state` the App's one `T`, kept by the App for its whole life: for a `T` the app
     /// builds itself as it starts, from what only it knows, as a binding sets its `instance` in
-    /// `initInstances`. [`existing_singleton`](App::existing_singleton) reads it back.
+    /// `initInstances`.
     ///
     /// # Panics
     ///
@@ -473,7 +471,7 @@ impl App {
     #[track_caller]
     pub fn set_singleton<T: 'static>(&mut self, state: T) -> Handle<T> {
         assert!(
-            self.existing_singleton::<T>().is_none(),
+            self.get_singleton::<T>().is_none(),
             "the App has a {} already",
             std::any::type_name::<T>()
         );
@@ -484,10 +482,9 @@ impl App {
         handle
     }
 
-    /// The `T` an earlier [`singleton`](App::singleton) or [`set_singleton`](App::set_singleton)
-    /// call made, or `None` before the first one: Dart's `instance` getter of a binding, which
-    /// reads and never creates.
-    pub fn existing_singleton<T: 'static>(&self) -> Option<Handle<T>> {
+    /// The App's one `T`, or `None` where nothing made one yet: Dart's `instance` getter of a
+    /// binding, which reads and never creates.
+    pub fn get_singleton<T: 'static>(&self) -> Option<Handle<T>> {
         self.singletons
             .get(&std::any::TypeId::of::<T>())
             .map(|singleton| Handle::new(singleton.handle()))
@@ -932,7 +929,7 @@ mod tests {
 
         let set = app.set_singleton(Counter(7));
 
-        assert_eq!(app.existing_singleton::<Counter>(), Some(set));
+        assert_eq!(app.get_singleton::<Counter>(), Some(set));
         assert_eq!(app.get(set).0, 7);
         let asked: Handle<Counter> = app.singleton();
         assert_eq!(asked, set, "asking makes no second one");
