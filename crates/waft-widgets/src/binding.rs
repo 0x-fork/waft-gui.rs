@@ -1654,7 +1654,7 @@ impl Element for RootElement {
 /// The build owner a `GlobalKey` resolves against: the binding's, as Dart's
 /// `WidgetsBinding.instance.buildOwner` reads it; `None` before the binding exists.
 pub(crate) fn current_build_owner(app: &App) -> Option<Handle<BuildOwner>> {
-    let binding = app.existing_singleton::<WidgetsBinding>()?;
+    let binding = app.get_singleton::<WidgetsBinding>()?;
     app.get(binding).build_owner.handle()
 }
 

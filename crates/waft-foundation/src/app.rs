@@ -449,23 +449,42 @@ impl App {
         }
     }
 
-    /// One `T` per App (`SchedulerBinding.instance`, `kAlwaysCompleteAnimation`), kept by the
-    /// App for its whole life.
+    /// The App's one `T`, made with its default the first time it is asked for
+    /// (`SchedulerBinding.instance`, `kAlwaysCompleteAnimation`) and kept by the App for its
+    /// whole life: [`get_singleton`](App::get_singleton), or [`set_singleton`](App::set_singleton)
+    /// with `T::default()`, as `OnceLock::get_or_init` is its `get` or its `set`.
     #[track_caller]
     pub fn singleton<T: 'static + Default>(&mut self) -> Handle<T> {
-        if let Some(existing) = self.existing_singleton() {
-            return existing;
+        match self.get_singleton() {
+            Some(existing) => existing,
+            None => self.set_singleton(T::default()),
         }
-        let singleton = self.create(T::default());
+    }
+
+    /// Makes `state` the App's one `T`, kept by the App for its whole life: for a `T` the app
+    /// builds itself as it starts, from what only it knows, as a binding sets its `instance` in
+    /// `initInstances`.
+    ///
+    /// # Panics
+    ///
+    /// Where the App has a `T` already: one `T` per App.
+    #[track_caller]
+    pub fn set_singleton<T: 'static>(&mut self, state: T) -> Handle<T> {
+        assert!(
+            self.get_singleton::<T>().is_none(),
+            "the App has a {} already",
+            std::any::type_name::<T>()
+        );
+        let singleton = self.create(state);
         let handle = singleton.handle();
         self.singletons
             .insert(std::any::TypeId::of::<T>(), singleton.to_any());
         handle
     }
 
-    /// The `T` an earlier [`singleton`](App::singleton) call made, or `None` before the
-    /// first one: Dart's `instance` getter of a binding, which reads and never creates.
-    pub fn existing_singleton<T: 'static>(&self) -> Option<Handle<T>> {
+    /// The App's one `T`, or `None` where nothing made one yet: Dart's `instance` getter of a
+    /// binding, which reads and never creates.
+    pub fn get_singleton<T: 'static>(&self) -> Option<Handle<T>> {
         self.singletons
             .get(&std::any::TypeId::of::<T>())
             .map(|singleton| Handle::new(singleton.handle()))
@@ -901,6 +920,28 @@ mod tests {
         drop(counter_ref);
         cell.checkpoint();
         assert_eq!(cell.borrow().handle::<Counter>(id), None, "stale");
+    }
+
+    #[test]
+    fn a_singleton_the_app_made_is_the_one_read_back() {
+        let cell = AppCell::new();
+        let mut app = cell.borrow_mut();
+
+        let set = app.set_singleton(Counter(7));
+
+        assert_eq!(app.get_singleton::<Counter>(), Some(set));
+        assert_eq!(app.get(set).0, 7);
+        let asked: Handle<Counter> = app.singleton();
+        assert_eq!(asked, set, "asking makes no second one");
+    }
+
+    #[test]
+    #[should_panic(expected = "already")]
+    fn a_second_singleton_of_a_type_is_refused() {
+        let cell = AppCell::new();
+        let mut app = cell.borrow_mut();
+        app.set_singleton(Counter(1));
+        app.set_singleton(Counter(2));
     }
 
     #[test]
