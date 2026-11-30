@@ -126,6 +126,12 @@ impl WinitView {
         *self.window_handle.borrow_mut() = Weak::new();
     }
 
+    /// The system asked for the window's next frame: the last scene is drawn again if the
+    /// surface does not show it, now that the compositor is ready for it.
+    pub(crate) fn redraw_requested(&self) {
+        self.draw(Rasterizer::redraw_requested);
+    }
+
     /// Draws the last scene again if the surface does not show it: an owed frame, paid
     /// without the framework.
     pub(crate) fn draw_last_scene(&self) {

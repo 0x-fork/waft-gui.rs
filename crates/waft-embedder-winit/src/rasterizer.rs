@@ -15,6 +15,11 @@
 //! scene instead, since the framework draws only when asked, and draws it again when the
 //! system says the window can take it, as Flutter's `DrawLastLayerTree` does.
 //!
+//! On Wayland a present waits for the compositor to have used the last one, which it never says
+//! of a window it does not show. A scene is not presented until the compositor is ready for it
+//! (`ViewLayer::is_ready_for_present`), and is owed until winit's `RedrawRequested` says it is
+//! (`os/linux/composition.rs`).
+//!
 //! The surface is the system's to give and take, winit's `can_create_surfaces` and
 //! `destroy_surfaces`: a rasterizer starts without one, and one taken away is made again from the
 //! same layer when the system gives it back. Without a surface, or without a layer, nothing is
@@ -137,6 +142,15 @@ impl Rasterizer {
         self.show(slices);
     }
 
+    /// The system asked for the window's next frame: the compositor is ready for a present, and
+    /// the last scene is shown again if the surface does not show it.
+    pub(crate) fn redraw_requested(&mut self) {
+        if let Some(layer) = &self.layer {
+            layer.redraw_requested();
+        }
+        self.draw_last_scene();
+    }
+
     /// Shows the last scene again if the surface does not show it: an owed frame, paid without
     /// the framework.
     pub(crate) fn draw_last_scene(&mut self) {
@@ -221,6 +235,7 @@ impl Rasterizer {
     pub(crate) fn draw_into(&mut self, layer: ViewLayer, size: [u32; 2], scale: f64) {
         layer.show_background(self.clear);
         layer.set_scale(scale);
+        layer.set_alpha(self.content_alpha);
         self.layer = Some(layer);
         self.size = size;
         if let ViewSurface::Made(_) = self.surface {
@@ -296,6 +311,14 @@ impl Rasterizer {
     /// Shows the last scene, whose slices are `slices`, drawn or not, or records why the surface
     /// refused it, so that it is shown when the refusal ends.
     fn show(&mut self, slices: &Slices) {
+        if self
+            .layer
+            .as_ref()
+            .is_some_and(|layer| !layer.is_ready_for_present())
+        {
+            self.last_scene.wait_for_compositor();
+            return;
+        }
         let drawing = FrameDrawing::of(
             slices.paints(),
             self.shows_painted_frame,
@@ -364,12 +387,12 @@ impl Rasterizer {
     }
 
     /// The first scene that places a composition layer in the view makes its drawing keep its
-    /// alpha from then on, so the composition layers beneath show through the room made for them.
-    /// The window itself stays opaque, and a view that never shows one keeps an opaque drawing
-    /// the compositor need not blend. It does not switch back when the composition layers go: a
-    /// launcher's tabs come and go, and each switch reconfigures the surface. The drawing's
-    /// opacity is the surface's to set, since wgpu sets it from the surface's alpha at every
-    /// configuration, a resize's included.
+    /// alpha from then on, so the composition layers beneath show through the room made for them,
+    /// and the layer is told, for a window that says apart from its drawing whether it is opaque.
+    /// A view that never shows one keeps an opaque drawing the compositor need not blend. It does
+    /// not switch back when the composition layers go: a launcher's tabs come and go, and each
+    /// switch reconfigures the surface. The drawing's opacity is the surface's to set, since wgpu
+    /// sets it from the surface's alpha at every configuration, a resize's included.
     fn keep_alpha_once_layers_are_placed(&mut self, slices: &Slices) {
         let places_layers = slices.composition_layers().next().is_some();
         if !places_layers || self.content_alpha == valo::SurfaceAlpha::Transparent {
@@ -378,6 +401,9 @@ impl Rasterizer {
         self.content_alpha = valo::SurfaceAlpha::Transparent;
         if let ViewSurface::Made(surface) = &mut self.surface {
             surface.set_alpha(valo::SurfaceAlpha::Transparent);
+        }
+        if let Some(layer) = &self.layer {
+            layer.set_alpha(valo::SurfaceAlpha::Transparent);
         }
     }
 }
@@ -500,6 +526,12 @@ impl LastScene {
                 self.refused = Some(refused);
             }
         }
+    }
+
+    /// The compositor is not ready for the last scene: it is owed until the system asks for a
+    /// redraw, which says the compositor is.
+    fn wait_for_compositor(&mut self) {
+        self.on_screen = false;
     }
 
     /// The last scene handed over, shown or not.

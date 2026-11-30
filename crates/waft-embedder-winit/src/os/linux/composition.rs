@@ -18,6 +18,7 @@
 //! the commit of its parent that applies it; and a producer's release runs once, at the
 //! `wl_buffer.release` owed to its present, or at once where nothing was shown.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use waft_embedder::{
@@ -326,16 +327,41 @@ impl CompositionLayer for WaylandLayer {
 
 /// A window's share of the compositor on Wayland: the window's own surface, which the layers a
 /// scene of its view places are subsurfaces of, and the layers placed last.
+///
+/// The window's surface claims to be opaque, its opaque region (winit's `set_transparent`), only
+/// while the view's drawing is, as Chromium sets each of a window's surfaces' opaque region from
+/// whether its buffer blends (`WaylandFrameManager::ApplySurfaceConfigure`): a compositor need not
+/// draw what is beneath an opaque region, and the layers beneath show through the drawing's
+/// alpha. Under one, GNOME left earlier frames showing through the room made for them.
+///
+/// The view's drawing presents once the compositor has used its last present, as GTK's frame
+/// clock paints only after the last frame's callback and Chromium's `WaylandFrameManager` holds
+/// the next frame until then: each present asks for the surface's frame callback (winit's
+/// `pre_present_notify`) and for a redraw, which winit holds until that callback has come. A swap
+/// with an interval of one, the only one wgpu's GL backend offers on Linux, itself waits for the
+/// last present's callback, where GTK swaps with an interval of none, and the compositor sends
+/// none for a window it does not show, a minimized one: presented to, such a window would block
+/// the main thread until it shows again.
 pub(crate) struct LinuxComposition {
     window: Arc<dyn Window>,
     placed: Mutex<Vec<Arc<WaylandLayer>>>,
+    /// Whether the window is Wayland's, whose presents wait for frame callbacks; X11 has none.
+    on_wayland: bool,
+    /// Whether the window's last present waits for its frame callback.
+    frame_callback_pending: AtomicBool,
 }
 
 impl WindowComposition for LinuxComposition {
     fn new(window: Arc<dyn Window>) -> Self {
+        let on_wayland = window
+            .rwh_06_window_handle()
+            .window_handle()
+            .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)));
         LinuxComposition {
             window,
             placed: Mutex::new(Vec::new()),
+            on_wayland,
+            frame_callback_pending: AtomicBool::new(false),
         }
     }
 
@@ -374,6 +400,27 @@ impl WindowComposition for LinuxComposition {
             }
         }
         wayland.flush();
+    }
+
+    fn set_alpha(&self, alpha: valo::SurfaceAlpha) {
+        self.window
+            .set_transparent(alpha == valo::SurfaceAlpha::Transparent);
+    }
+
+    fn will_present(&self) {
+        if self.on_wayland {
+            self.window.pre_present_notify();
+            self.window.request_redraw();
+            self.frame_callback_pending.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn is_ready_for_present(&self) -> bool {
+        !self.frame_callback_pending.load(Ordering::Relaxed)
+    }
+
+    fn redraw_requested(&self) {
+        self.frame_callback_pending.store(false, Ordering::Relaxed);
     }
 }
 

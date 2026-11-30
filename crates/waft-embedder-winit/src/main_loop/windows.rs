@@ -23,7 +23,8 @@ use crate::windows::{OpenWindow, OpenedWindow, RequestedWindow, WindowObservers,
 use super::{MainLoop, MainLoopEvent};
 
 impl<C: EmbedderClient> MainLoop<C> {
-    /// Serves what the framework asks of the windows: opening one, closing one, focusing one.
+    /// Serves what the framework asks of the windows: opening one, closing one, focusing one, and
+    /// the size it gave one that the system applied at once.
     pub(super) fn on_window_request(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
@@ -33,6 +34,7 @@ impl<C: EmbedderClient> MainLoop<C> {
             WindowRequest::Open(requested) => self.open_window(event_loop, *requested),
             WindowRequest::Close(id) => self.close_window(id),
             WindowRequest::ChangeFocus(change) => self.change_view_focus(change),
+            WindowRequest::SurfaceResized(id) => self.on_resized(event_loop, id),
         }
     }
 
@@ -179,16 +181,17 @@ impl<C: EmbedderClient> MainLoop<C> {
         }
     }
 
-    /// Only the system asks winit for redraws; the framework's frames come at the display's
-    /// vsyncs. A window seen again, which is the system's word that its surface
-    /// takes frames now, or one the system wants repainted, gets its latest picture
-    /// presented again if it is not on the surface; otherwise the content is current and
-    /// nothing is drawn.
+    /// Only the system asks winit for redraws, and a Wayland window's last present, for its
+    /// frame callback; the framework's frames come at the display's vsyncs. A window seen again,
+    /// which is the system's word that its surface takes frames now, one the system wants
+    /// repainted, or one whose compositor is ready for its next present, gets its latest picture
+    /// presented again if it is not on the surface; otherwise the content is current and nothing
+    /// is drawn.
     pub(super) fn on_redraw_requested(&mut self, id: WindowId) {
         let Some(open) = self.windows().by_window(id) else {
             return;
         };
-        open.view.draw_last_scene();
+        open.view.redraw_requested();
         self.request_vsync_if_wanted(open.view.id());
     }
 

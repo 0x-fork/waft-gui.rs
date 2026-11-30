@@ -398,10 +398,28 @@ pub(crate) trait ViewLayer {
     /// are not drawn and the empty ones. Main thread.
     fn show_background(&self, _color: valo::Color) {}
 
+    /// The view's drawing has `alpha` from now on, as its surfaces are made with: where the
+    /// window says apart from its drawing whether it is opaque, as a Wayland surface's opaque
+    /// region does, it says so only while the drawing is. Main thread.
+    fn set_alpha(&self, _alpha: valo::SurfaceAlpha) {}
+
     /// The view's drawing is about to present: what the system shows of its scenes' placements
     /// with that present is handed to the compositor now, where it is not by the present itself.
     /// Main thread.
     fn will_present(&self) {}
+
+    /// Whether the compositor is ready for the view's next present. Where a present waits for the
+    /// compositor to have used the last one, as on Wayland (the surface's frame callback), it would
+    /// block the main thread until then, which for a window the compositor does not show is until
+    /// it shows again: the scene is owed instead, and presented when the system asks for a redraw
+    /// ([`redraw_requested`](Self::redraw_requested)). Always ready by default. Main thread.
+    fn is_ready_for_present(&self) -> bool {
+        true
+    }
+
+    /// The system asked for the window's next frame, winit's `RedrawRequested`, which on Wayland
+    /// comes only once the compositor is ready for it. Main thread.
+    fn redraw_requested(&self) {}
 }
 
 /// Menus the system draws itself (`menus/`): each place is the system's, or none where it has
