@@ -116,6 +116,14 @@ name = "a_window_shows_once_its_first_frame_is_presented"
 harness = false
 
 [[test]]
+name = "a_window_activated_before_its_first_frame_shows_at_once"
+harness = false
+
+[[test]]
+name = "a_window_hidden_before_its_first_frame_stays_hidden"
+harness = false
+
+[[test]]
 name = "a_vsync_waiter_calls_once_per_wait"
 harness = false
 

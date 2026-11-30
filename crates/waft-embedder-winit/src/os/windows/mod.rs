@@ -130,12 +130,12 @@ impl WindowMotion for Windows {}
 /// own size, which Windows picks out of the icon's images as it does a window class's icon. A
 /// caption's double-click maximizes or restores the window, which Windows has no setting for. A
 /// window shows DirectComposition's visuals alone, with no redirection bitmap for Windows to paint,
-/// so it would show empty and see-through until its view's first frame: it is made hidden and
-/// shown once that frame is presented, as Flutter's is. Hidden, not cloaked: a cloaked window
+/// so it would be seen empty and see-through until its view's first frame: made visible, it shows
+/// with that frame, as Flutter's does. Hidden, not cloaked: a cloaked window
 /// counts as shown, with a taskbar button and the focus. A window with an AppUserModelID of its
 /// own is given it while hidden (`app_identity`).
 impl WindowChrome for Windows {
-    const SHOWS_WINDOW_AT_FIRST_FRAME: bool = true;
+    const EMPTY_UNTIL_FIRST_FRAME: bool = true;
 
     fn extend_attributes(
         _event_loop: &dyn ActiveEventLoop,

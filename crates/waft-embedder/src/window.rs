@@ -56,6 +56,8 @@ pub struct WindowConfig {
     pub background: WindowBackground,
     /// Whether the window casts the system's shadow.
     pub shadow: bool,
+    /// Whether the window shows: once its view's first frame is drawn, never empty before. An app
+    /// that wants it seen sooner calls [`HostWindow::show`], which acts at once.
     pub visible: bool,
     /// What only macOS windows offer; other systems leave it out.
     pub macos: MacosWindowConfig,
@@ -242,14 +244,15 @@ pub trait HostWindow: 'static {
     fn set_icon(&self, icon: Option<&IconImage>);
 
     /// Makes the window visible and brings it to the front, focused where it takes the focus:
-    /// macOS `makeKeyAndOrderFront`, Android `AppTask.moveToFront`.
+    /// macOS `makeKeyAndOrderFront`, Android `AppTask.moveToFront`. It acts at once, before the
+    /// view's first frame too.
     fn show(&self);
 
     /// Takes the window off the screen, kept; nothing on Android, whose task is never hidden.
     fn hide(&self);
 
     /// Flutter `WindowController.activate`: requests that the window be displayed in its current
-    /// size and position. The platform may also give the window input focus and bring it to the
+    /// size and position, at once, a hidden window shown. The platform may also give the window input focus and bring it to the
     /// top of the window stack, as far as it lets the app: where it keeps the foreground for the
     /// app the user is working with, as Windows does, the window's taskbar button flashes instead.
     /// If the window is minimized, it returns to the size and position it had before.
