@@ -37,7 +37,8 @@ pub struct Metadata {
     pub identifier: Option<String>,
     /// Display name. Defaults to the package name with the first letter upper-cased.
     pub name: Option<String>,
-    /// One square PNG, 1024 px. Every platform's icon sizes derive from it.
+    /// One square PNG, 1024 px. Every platform's icon sizes derive from it, where the platform's
+    /// own setting gives none: iOS's `icon`, Android's `adaptive_icon`.
     pub icon: Option<PathBuf>,
     /// Globs relative to the package root, copied into the bundle at the same relative path.
     pub resources: Vec<String>,
@@ -159,6 +160,11 @@ pub struct IosMetadata {
     pub team: Option<String>,
     /// `MinimumOSVersion`. Defaults to 15.0.
     pub minimum_version: Option<String>,
+    /// The app's icon on iOS, in place of the app's `icon`: a full-bleed square PNG, 1024 px,
+    /// opaque, which iOS cuts to its own rounded shape. An `icon` drawn as macOS draws one, its
+    /// own shape on a transparent margin, shows on iOS inside a second shape, with the
+    /// transparency black.
+    pub icon: Option<PathBuf>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -339,6 +345,11 @@ impl Project {
             .entitlements
             .map(|entitlements| existing_file(&root, entitlements, "entitlements"))
             .transpose()?;
+        let mut ios = waft.ios;
+        ios.icon = ios
+            .icon
+            .map(|icon| existing_file(&root, icon, "the iOS icon"))
+            .transpose()?;
         let mut android = waft.android;
         android.adaptive_icon = android
             .adaptive_icon
@@ -367,7 +378,7 @@ impl Project {
             file_associations: waft.file_associations,
             usage_descriptions: waft.usage_descriptions,
             macos,
-            ios: waft.ios,
+            ios,
             windows: waft.windows,
             android,
             root,
