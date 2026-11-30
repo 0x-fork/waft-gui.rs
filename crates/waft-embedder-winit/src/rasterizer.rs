@@ -253,14 +253,18 @@ impl Rasterizer {
 
     /// The view is `size` pixels large from now on, and its surface is reconfigured to it:
     /// whatever it showed is gone, and whatever it refused is forgotten with it. A surface not
-    /// made yet is made at that size.
-    pub(crate) fn resized(&mut self, size: [u32; 2]) {
+    /// made yet is made at that size. Answers whether the size is new: the view's size again
+    /// changes nothing.
+    pub(crate) fn resized(&mut self, size: [u32; 2]) -> bool {
+        if size == self.size {
+            return false;
+        }
         self.size = size;
-        let ViewSurface::Made(surface) = &mut self.surface else {
-            return;
-        };
-        surface.resize(size);
-        self.last_scene.surface_reset();
+        if let ViewSurface::Made(surface) = &mut self.surface {
+            surface.resize(size);
+            self.last_scene.surface_reset();
+        }
+        true
     }
 
     /// Places the composition layers a scene of `view` places, `placements`, in the view's layer,

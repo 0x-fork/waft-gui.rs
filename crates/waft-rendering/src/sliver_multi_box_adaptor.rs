@@ -1332,7 +1332,12 @@ pub(crate) mod viewport_test_support {
             ViewMetrics::default()
         }
 
-        fn present(&self, _scene: std::sync::Arc<waft_embedder::Scene>) {}
+        fn present(
+            &self,
+            _scene: std::sync::Arc<waft_embedder::Scene>,
+            _size: waft_embedder::Size,
+        ) {
+        }
 
         fn host(&self) -> &dyn waft_embedder::ViewHost {
             &self.host

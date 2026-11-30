@@ -283,6 +283,10 @@ Ported against Flutter `9c427b5d7b`.
   Reason: platform — the host is the engine here, and draws a window again from its last scene.
   Affect: a window seen again shows its last frame without the app drawing one, and a frame equal to the last draws nothing.
 
+- Change: a view whose frame comes at a size other than it had, laid out within loose constraints, has its host hear that size before the frame shows (`ViewHost::view_size_changed`), where dart:ui has no such call and Flutter's Windows and macOS embedders tell a view's sizing or content delegate (`DidUpdateViewSize`, `viewDidUpdateContents:withSize:`).
+  Reason: platform — an app that adds a view is that view's host here, where Flutter's embedders are the only hosts and size their own windows.
+  Affect: an app that adds a view with loose constraints sizes what shows it to the sizes its host hears.
+
 - Change: text input is a capability a `View` hands out, and a view with no IME behind it answers `None`.
   Reason: platform — there are no method channels; the host trait is the channel.
   Affect: a caller sees the absent IME as a `None` it can act on, where a focused field still edits from key events but nothing composing reaches the platform.

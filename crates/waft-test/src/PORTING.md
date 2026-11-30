@@ -65,6 +65,10 @@ No Flutter crate in this shape. Closest analogue: `flutter_test`'s `TestPlatform
   Reason: platform — waft-test names no framework, and a view's changes reach the app through its host's client; the test view has no real view behind it.
   Affect: a view no listener hears changes its metrics silently; a case that makes its own app over a `TestView` reports the change to the framework itself.
 
+- Change: `TestView` keeps the size of the frame presented last (`last_frame_size`), and its host hears a frame of a size other than the view had (`ViewHost::view_size_changed`), where `TestFlutterView.render` hands the scene and its size to the real view.
+  Reason: platform — the test view has no real view behind it, and is the host of the views a test makes.
+  Affect: a test reads the size a view's frame came at off the view, as Flutter's `view_constraints_test.dart` records it with a spy, and an app's own host for a view it added hears sizes as a real host's would.
+
 - Change: `displayFeatures` and `display` (`TestDisplay`) have no setters, and neither does `displayCornerRadii`, which `TestFlutterView` has none of either.
   Reason: platform — `ViewMetrics` carries no display features, screen size or corner radii.
   Affect: a case that needs them sets them on the `MediaQuery`, as Dart's corner-radius cases do.

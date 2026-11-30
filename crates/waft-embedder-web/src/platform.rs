@@ -366,7 +366,9 @@ impl View for WebView {
         self.metrics.get()
     }
 
-    fn present(&self, scene: std::sync::Arc<waft_embedder::Scene>) {
+    /// The frame is drawn at the surface's size, whatever `size` says: the view's constraints are
+    /// tight to that size (`fit_canvas`), so the framework lays it out at it.
+    fn present(&self, scene: std::sync::Arc<waft_embedder::Scene>, _size: Size) {
         self.gpu
             .borrow_mut()
             .present(&waft_embedder::slices(&scene, |_| None).picture_with_room());

@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use waft_embedder::{
-    Color, ColorSpace, Offset, RRect, Radius, Rect, RequestId, SceneBuilder, ViewMetrics, ViewRef,
-    WindowConfig,
+    Color, ColorSpace, Offset, RRect, Radius, Rect, RequestId, SceneBuilder, Size, ViewMetrics,
+    ViewRef, WindowConfig,
 };
 use waft_embedder_winit::{LinuxSettings, WinitEmbedder};
 use waft_foundation::App;
@@ -71,10 +71,12 @@ fn view_for(app: &App, request_id: RequestId) -> Option<ViewRef> {
 }
 
 fn present(view: &ViewRef, elapsed: Duration) {
-    let picture = record(view.metrics(), elapsed);
+    let metrics = view.metrics();
+    let picture = record(metrics, elapsed);
     let mut scene = SceneBuilder::new();
     scene.add_picture(Offset::ZERO, &Arc::new(picture), false, false);
-    view.present(Arc::new(scene.build()));
+    let [width, height] = metrics.physical_size;
+    view.present(Arc::new(scene.build()), Size::new(width, height));
 }
 
 /// The only window's close button quits.

@@ -136,10 +136,6 @@ name = "a_vsync_waiter_calls_once_per_wait"
 harness = false
 
 [[test]]
-name = "an_app_goes_on_while_a_popup_menu_is_open"
-harness = false
-
-[[test]]
 name = "a_dropped_file_dialog_closes_its_panel"
 harness = false
 
@@ -165,6 +161,10 @@ harness = false
 
 [[test]]
 name = "an_app_adds_a_view_on_a_layer_and_controls_it"
+harness = false
+
+[[test]]
+name = "an_added_view_tells_its_host_the_size_of_its_frames"
 harness = false
 
 [[test]]

@@ -19,8 +19,10 @@ pub const IMPLICIT_VIEW_ID: ViewId = ViewId(0);
 /// `EmbedderClient::view_metrics_changed` reaches in an app a host runs.
 pub type MetricsListener = Rc<dyn Fn(ViewId)>;
 
-/// A view that counts the scenes presented to it, keeps the last, shows none, and records what it
-/// asks of the system in its host: `flutter_test`'s `TestFlutterView`.
+/// A view that counts the scenes presented to it, keeps the last and the size it came at, shows
+/// none, and records what it asks of the system in its host: `flutter_test`'s `TestFlutterView`.
+/// A frame of a size other than the view had is heard by its host
+/// ([`ViewHost::view_size_changed`]), as a host that shows views sized to their content tells it.
 ///
 /// Its metrics are what it was made with until a test sets one; each setter, and each `reset_*`
 /// that puts a metric back to what the view was made with, tells the [`MetricsListener`], as
@@ -34,6 +36,11 @@ pub struct TestView {
     metrics_listener: RefCell<Option<MetricsListener>>,
     presented: Cell<u32>,
     last_scene: RefCell<Option<Arc<Scene>>>,
+    /// The size of the frame presented last, in physical pixels.
+    last_frame_size: Cell<Option<Size>>,
+    /// The view's size in physical pixels: what its metrics last gave it, or the size of a frame
+    /// presented since.
+    size: Cell<Size>,
     request_id: Option<RequestId>,
     initial_data: Option<String>,
     /// The window the view is in, until it closes; held weakly, since the window holds the view.
@@ -53,12 +60,18 @@ impl TestView {
 
     /// View [`IMPLICIT_VIEW_ID`] at `device_pixel_ratio`, `width` by `height` physical pixels.
     pub fn with_pixel_ratio(width: f64, height: f64, device_pixel_ratio: f64) -> TestView {
-        let metrics = ViewMetrics {
+        TestView::with_metrics(ViewMetrics {
             physical_size: [width, height],
             physical_constraints: ViewConstraints::tight(width, height),
             device_pixel_ratio,
             ..ViewMetrics::default()
-        };
+        })
+    }
+
+    /// View [`IMPLICIT_VIEW_ID`] at `metrics`, as a host gives a view the metrics it was asked
+    /// for.
+    pub fn with_metrics(metrics: ViewMetrics) -> TestView {
+        let [width, height] = metrics.physical_size;
         TestView {
             id: IMPLICIT_VIEW_ID,
             initial_metrics: metrics,
@@ -67,6 +80,8 @@ impl TestView {
             metrics_listener: RefCell::new(None),
             presented: Cell::new(0),
             last_scene: RefCell::new(None),
+            last_frame_size: Cell::new(None),
+            size: Cell::new(Size::new(width, height)),
             request_id: None,
             initial_data: None,
             window: RefCell::new(None),
@@ -234,6 +249,12 @@ impl TestView {
         self.last_scene.borrow().clone()
     }
 
+    /// The size the frame presented last came at, in physical pixels: the size the view laid
+    /// itself out at within its physical constraints.
+    pub fn last_frame_size(&self) -> Option<Size> {
+        self.last_frame_size.get()
+    }
+
     /// The view's host, which records the cursors shown over the view, the focus requested for it,
     /// what its text input was asked, what the framework said of handling Back in it and the bars'
     /// styles set over it.
@@ -246,11 +267,17 @@ impl TestView {
         *self.window.borrow_mut() = window;
     }
 
-    /// Applies `change` to the metrics, then tells the listener.
+    /// Applies `change` to the metrics, then tells the listener. A new physical size is the
+    /// view's size from now on.
     fn change_metrics(&self, change: impl FnOnce(&mut ViewMetrics)) {
-        let mut metrics = self.metrics.get();
+        let previous = self.metrics.get();
+        let mut metrics = previous;
         change(&mut metrics);
         self.metrics.set(metrics);
+        if metrics.physical_size != previous.physical_size {
+            let [width, height] = metrics.physical_size;
+            self.size.set(Size::new(width, height));
+        }
         self.notify_metrics_changed();
     }
 
@@ -277,9 +304,13 @@ impl View for TestView {
         self.gesture_settings.get()
     }
 
-    fn present(&self, scene: Arc<Scene>) {
+    fn present(&self, scene: Arc<Scene>, size: Size) {
         self.presented.set(self.presented.get() + 1);
         *self.last_scene.borrow_mut() = Some(scene);
+        self.last_frame_size.set(Some(size));
+        if self.size.replace(size) != size {
+            self.host().view_size_changed(size);
+        }
     }
 
     fn host(&self) -> &dyn ViewHost {

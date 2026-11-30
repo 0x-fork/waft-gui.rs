@@ -6,7 +6,9 @@
 
 use std::time::Duration;
 
-use waft_embedder::{Instant, PlatformRef, RequestId, WindowConfig, WindowRef};
+use std::sync::Arc;
+
+use waft_embedder::{Instant, PlatformRef, RequestId, Scene, Size, View, WindowConfig, WindowRef};
 
 /// How long a test that steps through time waits between its steps' checks.
 pub const TICK: Duration = Duration::from_millis(16);
@@ -40,6 +42,13 @@ pub fn fail(test: &str, reason: &str) -> ! {
 pub fn pass(test: &str) -> ! {
     println!("test {test} ... ok");
     std::process::exit(0);
+}
+
+/// Presents `scene` on `view` at the view's size, as the framework presents a frame of a view
+/// whose constraints are tight.
+pub fn present_at_its_size(view: &dyn View, scene: Arc<Scene>) {
+    let [width, height] = view.metrics().physical_size;
+    view.present(scene, Size::new(width, height));
 }
 
 /// Asks for a window configured as `config`; its view arrives through `view_added`.
@@ -114,10 +123,9 @@ pub mod win32 {
 pub mod appkit {
     use std::cell::Cell;
     use std::ptr::{self, NonNull};
-    use std::time::Duration;
 
     use block2::RcBlock;
-    use dispatch2::{DispatchQueue, DispatchTime};
+    use dispatch2::DispatchQueue;
     use objc2::MainThreadMarker;
     use objc2::rc::{Retained, Weak};
     use objc2_app_kit::{
@@ -127,8 +135,6 @@ pub mod appkit {
     use objc2_foundation::{NSPoint, NSString};
     use objc2_quartz_core::{CALayer, CAMetalLayer};
 
-    /// The virtual key code of Escape (`kVK_Escape`).
-    const ESCAPE_KEY_CODE: u16 = 0x35;
     /// The virtual key code of the O key (`kVK_ANSI_O`).
     const O_KEY_CODE: u16 = 0x1F;
 
@@ -260,33 +266,6 @@ pub mod appkit {
         window_titled(title)
             .expect("the window")
             .orderFrontRegardless();
-    }
-
-    /// Presses Escape, as a person closing the menu that tracks the pointer would: the key goes to
-    /// the front of the application's events, which a menu's own loop reads too.
-    pub fn press_escape() {
-        let escape = NSString::from_str("\u{1b}");
-        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
-            NSEventType::KeyDown,
-            NSPoint::new(0.0, 0.0),
-            NSEventModifierFlags::empty(),
-            0.0,
-            0,
-            None,
-            &escape,
-            &escape,
-            false,
-            ESCAPE_KEY_CODE,
-        )
-        .expect("an Escape key event");
-        application().postEvent_atStart(&event, true);
-    }
-
-    /// Presses Escape `after` from now, from the main queue, which runs while a menu tracks the
-    /// pointer.
-    pub fn press_escape_after(after: Duration) {
-        let when = DispatchTime::try_from(after).expect("a delay that fits");
-        let _ = DispatchQueue::main().after(when, press_escape);
     }
 
     /// The titles of the menu bar's menus, in order.

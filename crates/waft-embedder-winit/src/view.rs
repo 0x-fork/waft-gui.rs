@@ -18,6 +18,12 @@
 //! a surface, draws nothing; the system gives the views their surfaces and takes them away
 //! (`views.rs`).
 //!
+//! A view's surface is the size its metrics give, and takes the size of each frame presented on
+//! it: a view whose constraints are loose lays itself out at its content's size, which its host
+//! hears of before the frame of that size draws (`ViewHost::view_size_changed`), as Flutter's
+//! Windows embedder resizes a view sized to its content to each frame and tells its sizing
+//! delegate. A window's view has tight constraints, so its frames are the size it was given.
+//!
 //! The registry of windows owns each window (`windows.rs`); the framework and the app may hold
 //! a view for a while after its window closes. The invariant: a view holds its window only through
 //! its layer, where that is the window, and weakly through its host's text input and the app's
@@ -29,7 +35,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Instant;
 
-use waft_embedder::{RequestId, Scene, View, ViewHost, ViewId, ViewMetrics, WindowRef};
+use waft_embedder::{RequestId, Scene, Size, View, ViewHost, ViewId, ViewMetrics, WindowRef};
 
 use crate::gpu::LazyGpu;
 use crate::host_window::WinitWindow;
@@ -116,6 +122,18 @@ impl WinitView {
             rasterizer.resized(physical_size_of(&metrics));
         }
         true
+    }
+
+    /// The view's frame came at `size`: its surface takes the size where it had another, and its
+    /// host hears of it, before the frame draws, so whatever shows the view can take the size
+    /// with the picture. The size is the frame's in whole pixels, as Flutter's engine makes a
+    /// frame's layer tree (`Scene::takeLayerTree`).
+    fn take_frame_size(&self, size: Size) {
+        let pixels = [size.width() as u32, size.height() as u32];
+        if self.rasterizer.borrow_mut().resized(pixels) {
+            let [width, height] = pixels.map(f64::from);
+            self.host.view_size_changed(Size::new(width, height));
+        }
     }
 
     /// Flutter's `RemoveView`: the view lets go of its layer and the surface made from it, and of
@@ -232,7 +250,8 @@ impl View for WinitView {
         self.metrics.get()
     }
 
-    fn present(&self, scene: Arc<Scene>) {
+    fn present(&self, scene: Arc<Scene>, size: Size) {
+        self.take_frame_size(size);
         self.draw(|rasterizer| {
             if rasterizer.shows(&scene) {
                 return;
