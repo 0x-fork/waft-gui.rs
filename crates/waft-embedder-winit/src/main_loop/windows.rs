@@ -23,7 +23,8 @@ use crate::windows::{OpenWindow, OpenedWindow, RequestedWindow, WindowObservers,
 use super::{MainLoop, MainLoopEvent};
 
 impl<C: EmbedderClient> MainLoop<C> {
-    /// Serves what the framework asks of the windows: opening one, closing one, focusing one.
+    /// Serves what the framework asks of the windows: opening one, closing one, focusing one, and
+    /// the size it gave one that the system applied at once.
     pub(super) fn on_window_request(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
@@ -33,6 +34,7 @@ impl<C: EmbedderClient> MainLoop<C> {
             WindowRequest::Open(requested) => self.open_window(event_loop, *requested),
             WindowRequest::Close(id) => self.close_window(id),
             WindowRequest::ChangeFocus(change) => self.change_view_focus(change),
+            WindowRequest::SurfaceResized(id) => self.on_resized(event_loop, id),
         }
     }
 

@@ -177,8 +177,13 @@ impl HostWindow for WinitWindow {
             return;
         }
         // Size before position: a system that anchors a window at its bottom-left, as
-        // AppKit does, places the top edge from the size the window has at the time.
-        let _ = window.request_surface_size(LogicalSize::new(frame.width(), frame.height()).into());
+        // AppKit does, places the top edge from the size the window has at the time. A size
+        // applied at once, as on Wayland, may come with no `SurfaceResized`: winit answers it.
+        let size = LogicalSize::new(frame.width(), frame.height());
+        if window.request_surface_size(size.into()).is_some() {
+            self.requests
+                .send(AppRequest::Window(WindowRequest::SurfaceResized(self.id)));
+        }
         window.set_outer_position(LogicalPosition::new(frame.left, frame.top).into());
     }
 
