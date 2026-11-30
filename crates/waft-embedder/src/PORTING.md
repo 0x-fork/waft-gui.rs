@@ -483,9 +483,9 @@ Ported against Flutter `9c427b5d7b`.
   Reason: platform — Linux and the web hold no notification for later, Linux takes a reply only where the server advertises KDE's `inline-reply` and the web none without a service worker, and Linux keeps no permission for an app.
   Affect: an app offers a reply field or a reminder only where `replies()` or `scheduling()` answers, and has a reply action only there.
 
-- Change: `post` and `schedule` never ask the user and never read the permission first, and answer `NotificationError::Denied` only where the system's own post refuses an app the user has not allowed, as `UNUserNotificationCenter`'s `add` does; the app asks with `NotificationPermission::request`, the plugin's `requestPermissions`, and the plugin's `show` answers nothing either way.
-  Reason: platform — no system's own post asks, and each keeps the user's choice itself: `add` fails with `notificationsNotAllowed`, Android 13's `notify`, the web's `Notification` and Windows' `ToastNotifier.Show` show nothing, as Chromium shows its toasts whatever the setting reads (`NotificationPlatformBridgeWinImpl::Display`).
-  Affect: an app asks before its first post, and learns whether it may notify from `NotificationPermission::state`; on macOS and iOS a post's answer also says it was not shown.
+- Change: `post` and `schedule` never ask the user and never read the permission first, and answer `NotificationError::Denied` where the system refuses the post itself; the app asks with `NotificationPermission::request`, the plugin's `requestPermissions`, and the plugin's `show` answers nothing either way.
+  Reason: platform — no system's own post asks, and each keeps the user's choice itself, deciding whether a post shows; each host says how its system does (its notifications module).
+  Affect: an app asks before its first post, and learns whether it may notify from `NotificationPermission::state`, and from a post's answer only where the system refuses the post itself.
 
 - Change: a click on a notification, one of its actions or a reply reaches the app as `EmbedderClient::notification_activated(NotificationActivation { id, action, reply })`, the click that started the app included, where the plugin hands a running app's to `onDidReceiveNotificationResponse` and the launch's to `getNotificationAppLaunchDetails`.
   Reason: platform — there are no plugins, and the client is the only listener; the launch's click arrives once the client exists, as a launch's open request does.

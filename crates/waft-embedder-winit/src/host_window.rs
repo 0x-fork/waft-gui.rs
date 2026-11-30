@@ -199,10 +199,15 @@ impl HostWindow for WinitWindow {
         }
     }
 
+    /// winit's showing: on macOS the window is made key in front (`makeKeyAndOrderFront`), on
+    /// Windows shown (`ShowWindow`); a Wayland window shows with its first buffer, as Wayland has
+    /// no showing of a client's own.
     fn show(&self) {
         self.set_visible(true);
     }
 
+    /// winit's hiding: on macOS the window is ordered out, on Windows hidden (`SW_HIDE`); Wayland
+    /// cannot hide a window, which stays as it is.
     fn hide(&self) {
         self.set_visible(false);
     }

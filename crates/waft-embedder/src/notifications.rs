@@ -14,12 +14,10 @@
 //! host answers each from the system's own, and never stands in for one the system lacks.
 //!
 //! Only [`NotificationPermission::request`] asks the user, with the system's own question. A post
-//! or a schedule never does, and never reads the permission first: it is handed to the system,
-//! which keeps the user's choice itself, as no system's own post asks. It answers
-//! [`NotificationError::Denied`] only where the system's own post refuses an app the user has not
-//! allowed (`UNUserNotificationCenter`'s `add`, with `notificationsNotAllowed`); Android's, the
-//! web's and Windows' show nothing then, and the post answers as shown. Whether the app may notify
-//! is the permission's question ([`NotificationPermission::state`]).
+//! or a schedule never does, and never reads the permission first: it answers
+//! [`NotificationError::Denied`] where the system refuses the post itself, and otherwise the
+//! system decides whether it shows. Whether the app may notify is the permission's question
+//! ([`NotificationPermission::state`]).
 
 use std::fmt;
 use std::future::Future;
@@ -31,11 +29,10 @@ use crate::IconImage;
 /// The system's notifications.
 pub trait Notifications {
     /// Shows `notification`, in place of the one posted under its id while that is still there.
-    /// It never asks the user and never reads the permission first: the system keeps the user's
-    /// choice itself. It answers [`NotificationError::Denied`] only where the system's own post
-    /// refuses an app the user has not allowed, as macOS's and iOS's do; elsewhere such a post
-    /// shows nothing and answers as shown, as Android's, the web's and Windows' own do. An app
-    /// learns whether it may notify, and asks, through [`Notifications::permission`].
+    /// It never asks the user and never reads the permission first: it answers
+    /// [`NotificationError::Denied`] where the system refuses the post itself, and otherwise the
+    /// system decides whether it shows. Whether the app may notify, and asking, is
+    /// [`Notifications::permission`]'s.
     fn post(&self, notification: &Notification) -> PostFuture;
 
     /// Takes away the notification posted or scheduled under `id`.

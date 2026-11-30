@@ -239,19 +239,19 @@ pub trait HostWindow: 'static {
     /// A system that shows no icon for a window, as macOS and Wayland do not, drops it.
     fn set_icon(&self, icon: Option<&IconImage>);
 
-    /// Makes the window visible and brings it to the front, focused where it takes the focus:
-    /// macOS `makeKeyAndOrderFront`, Android `AppTask.moveToFront`. It acts at once, before the
-    /// view's first frame too.
+    /// Makes the window visible and brings it to the front, focused, at once, before its view's
+    /// first frame too.
     fn show(&self);
 
-    /// Takes the window off the screen, kept; nothing on Android, whose task is never hidden.
+    /// Takes the window off the screen, kept, at once. A system that cannot hide a window leaves
+    /// it as it is.
     fn hide(&self);
 
-    /// Flutter `WindowController.activate`: requests that the window be displayed in its current
-    /// size and position, at once, a hidden window shown. The platform may also give the window input focus and bring it to the
-    /// top of the window stack, as far as it lets the app: where it keeps the foreground for the
-    /// app the user is working with, as Windows does, the window's taskbar button flashes instead.
-    /// If the window is minimized, it returns to the size and position it had before.
+    /// Flutter `WindowController.activate`: displays the window at once in its current size and
+    /// position, a hidden one shown and a minimized one at the size and position it had before,
+    /// and gives it the input focus at the top of the window stack, as far as the system lets the
+    /// app. A system that keeps the foreground for the app the user is working with may draw the
+    /// user's attention to the window instead.
     fn activate(&self);
 
     /// Flutter `WindowController.isMinimized`; macOS `isMiniaturized`, Windows `IsIconic`.

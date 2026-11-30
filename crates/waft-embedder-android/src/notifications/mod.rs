@@ -11,7 +11,8 @@
 //!
 //! A post or a schedule never asks the user and never reads the permission first: the receiver
 //! hands it to `NotificationManager`, whose `notify` shows nothing for an app the user has not
-//! allowed, and only the app's `request` asks (`permission`). Under
+//! allowed (Android 13's `POST_NOTIFICATIONS`) and refuses nothing, so the post answers as handed
+//! over; only the app's `request` asks (`permission`). Under
 //! an activity that is not Waft's, or in a package without the receiver, the app has no
 //! notifications: nothing would hear a tap.
 //!
