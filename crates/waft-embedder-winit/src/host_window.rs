@@ -9,10 +9,12 @@
 //!
 //! The handle keeps when the window first shows. Where a window shown before its view's first frame
 //! is seen empty until then (`WindowChrome::EMPTY_UNTIL_FIRST_FRAME`, Windows), a window made
-//! `visible` is made hidden and shows with that frame, as Flutter's Windows host shows a new window
-//! at its first frame. `show`, `hide` and `activate`
-//! act at once and end the wait: an early `hide` keeps the window hidden, and `activate` shows it,
-//! as Flutter's `activate` restores a window with `SW_RESTORE`. A window made with
+//! `visible` is made hidden and shows with that frame, activated, as Flutter's Windows host shows a
+//! new window at its first frame and Chromium's activates a window it shows as a normal one
+//! (`HWNDMessageHandler::Show`): opened from a shortcut while another app's window is in front, it
+//! comes in front of it. `show`, `hide` and `activate` act at once and end the wait: an early
+//! `hide` keeps the window hidden, and `activate` shows it, as Flutter's `activate` restores a
+//! window with `SW_RESTORE`. A window made with
 //! `visible: false` stays hidden until the app shows it. There is no timeout: a view that never
 //! presents a frame keeps its window hidden, as in Flutter.
 //!
@@ -104,10 +106,11 @@ impl WinitWindow {
         window
     }
 
-    /// The view's first frame was presented: a window waiting for it shows.
+    /// The view's first frame was presented: a window waiting for it shows, activated, as a newly
+    /// opened window is.
     pub(crate) fn first_frame_presented(&self) {
         if self.showing.get() == Showing::AtFirstFrame {
-            self.set_visible(true);
+            self.activate();
         }
     }
 
@@ -199,11 +202,12 @@ impl HostWindow for WinitWindow {
         }
     }
 
-    /// winit's showing: on macOS the window is made key in front (`makeKeyAndOrderFront`), on
-    /// Windows shown (`ShowWindow`); a Wayland window shows with its first buffer, as Wayland has
-    /// no showing of a client's own.
+    /// The system's showing of a window without the focus (`WindowChrome::show`).
     fn show(&self) {
-        self.set_visible(true);
+        self.showing.set(Showing::AtOnce);
+        if let Some(window) = self.window.upgrade() {
+            System::show(&*window);
+        }
     }
 
     /// winit's hiding: on macOS the window is ordered out, on Windows hidden (`SW_HIDE`); Wayland
@@ -212,8 +216,9 @@ impl HostWindow for WinitWindow {
         self.set_visible(false);
     }
 
-    /// Shows the window, as Flutter's `activate` restores it with `SW_RESTORE`, then activates it
-    /// the system's own way (`WindowChrome::activate`).
+    /// Shows the window through winit, which on macOS makes it key in front
+    /// (`makeKeyAndOrderFront`), as Flutter's `activate` restores it with `SW_RESTORE`, then
+    /// activates it the system's own way (`WindowChrome::activate`).
     fn activate(&self) {
         self.set_visible(true);
         if let Some(window) = self.window.upgrade() {

@@ -131,9 +131,16 @@ impl WindowMotion for Windows {}
 /// caption's double-click maximizes or restores the window, which Windows has no setting for. A
 /// window shows DirectComposition's visuals alone, with no redirection bitmap for Windows to paint,
 /// so it would be seen empty and see-through until its view's first frame: made visible, it shows
-/// with that frame, as Flutter's does. Hidden, not cloaked: a cloaked window
-/// counts as shown, with a taskbar button and the focus. A window with an AppUserModelID of its
-/// own is given it while hidden (`app_identity`).
+/// with that frame, as Flutter's does, and activated (`HostWindow::activate`), as a new window is.
+/// Hidden, not cloaked: a cloaked window counts as shown, with a taskbar button and the focus. A
+/// window with an AppUserModelID of its own is given it while hidden (`app_identity`).
+///
+/// winit's showing (`set_visible`) shows a window's first time with `SW_SHOWNOACTIVATE`, made with
+/// `with_active(false)`, so `HostWindow::show` takes no focus then, and the host activates where it
+/// should (`activation`). Today: a window shown again after a hide is activated, as winit shows it
+/// with `SW_SHOW` from its second showing on; the host cannot show it with `SW_SHOWNA` itself, as
+/// winit keeps its own record of a window's visibility and hides a window it thinks hidden at its
+/// next change of style, a maximize included.
 impl WindowChrome for Windows {
     const EMPTY_UNTIL_FIRST_FRAME: bool = true;
 
@@ -147,7 +154,10 @@ impl WindowChrome for Windows {
         let windows = WindowAttributesWindows::default()
             .with_taskbar_icon(taskbar_icon(config.icon.as_ref()))
             .with_no_redirection_bitmap(true);
-        attributes.with_platform_attributes(Box::new(windows))
+        // winit's first showing takes no focus; the host activates where it should.
+        attributes
+            .with_active(false)
+            .with_platform_attributes(Box::new(windows))
     }
 
     fn configure(window: &dyn Window, config: &WindowConfig) {

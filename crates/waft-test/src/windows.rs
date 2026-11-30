@@ -232,8 +232,9 @@ impl HostWindow for TestWindow {
         self.shown.set(false);
     }
 
-    /// Restored where it is minimized, and counted.
+    /// Shown, restored where it is minimized, and counted.
     fn activate(&self) {
+        self.shown.set(true);
         self.minimized.set(false);
         self.activations.set(self.activations.get() + 1);
     }

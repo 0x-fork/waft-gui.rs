@@ -156,6 +156,14 @@ pub(crate) trait WindowChrome {
     /// token.
     fn activate_with_token(_window: &dyn Window, _token: &str) {}
 
+    /// Makes `window` visible without taking the focus (`HostWindow::show`): winit's showing where
+    /// the system has nothing of its own, which on X11 maps the window, whose focus the window
+    /// manager decides, and on Wayland does nothing, a window showing with its first buffer, whose
+    /// focus the compositor decides.
+    fn show(window: &dyn Window) {
+        window.set_visible(true);
+    }
+
     /// Flutter's `WindowController.activate` on this system (`HostWindow::activate`): winit's
     /// `focus_window` where the system has nothing of its own, which brings a window forward on
     /// X11 unless it is minimized, and does nothing on Wayland.

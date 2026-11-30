@@ -124,6 +124,14 @@ name = "a_window_hidden_before_its_first_frame_stays_hidden"
 harness = false
 
 [[test]]
+name = "a_window_the_app_shows_takes_no_focus"
+harness = false
+
+[[test]]
+name = "a_new_window_is_activated_as_it_first_shows"
+harness = false
+
+[[test]]
 name = "a_vsync_waiter_calls_once_per_wait"
 harness = false
 

@@ -45,8 +45,9 @@ impl MacOs {
         self.state.handlers().set_reopen(handler);
     }
 
-    /// Shows `window`, sliding in to where it is placed from `from` away while it fades in,
-    /// over `duration`, as a panel opens from the edge it belongs to. The window keeps its
+    /// Shows `window`, as [`HostWindow::show`](waft_embedder::HostWindow::show) does, without the
+    /// focus, sliding in to where it is placed from `from` away while it fades in, over
+    /// `duration`, as a panel opens from the edge it belongs to. The window keeps its
     /// size, so its surface is not configured again while it moves.
     pub fn show_window_sliding_in(&self, window: &WindowRef, from: Offset, duration: Duration) {
         let Some(open) = self.state.windows().by_view(window.view().id()) else {
