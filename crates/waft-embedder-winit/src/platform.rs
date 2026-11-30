@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::app_requests::{AppRequest, EmbedderRequest, WindowRequest};
+use crate::app_requests::{AppRequest, AppRequests, EmbedderRequest, WindowRequest};
 use crate::clipboard::ClipboardChanges;
 use crate::dispatcher::WinitDispatcher;
 use crate::file_dialogs::ParentWindows;
@@ -37,11 +37,12 @@ use crate::windows_os::Windows;
 use waft_embedder::image_codecs::ImageCodecs;
 use waft_embedder::{
     AppExit, Brightness, Cameras, CaptionSettings, Clipboard, CompositionLayer, Compositor,
-    Dispatcher, DockMenu, FileDialogs, Files, FontSource, GpuId, HardwareBuffer, HttpClient,
-    ImageCodecFuture, Locale, MediaAssets, MenuBar, Notifications, Opener, Platform, Players,
-    PointerReport, PopupMenus, RequestId, Screens, SignedDuration, SystemFontSource, SystemGpu,
-    TargetPlatform, TrayIcons, VideoFrame, VideoFrameReaders, ViewEmbedder, ViewError,
-    ViewFocusEvent, ViewHost, ViewId, ViewMetrics, ViewRef, VsyncWaiter, WindowConfig,
+    Dispatcher, DockMenu, EmbeddedView, FileDialogs, Files, FontSource, GpuId, HardwareBuffer,
+    HostEmbeddedView, HttpClient, ImageCodecFuture, Locale, MediaAssets, MenuBar, Notifications,
+    Opener, Platform, Players, PointerReport, PopupMenus, RequestId, Screens, SignedDuration,
+    SystemFontSource, SystemGpu, TargetPlatform, TrayIcons, VideoFrame, VideoFrameReaders,
+    ViewEmbedder, ViewError, ViewFocusEvent, ViewHost, ViewId, ViewMetrics, ViewRef, VsyncWaiter,
+    WindowConfig,
 };
 
 /// A GPU the platform handed out, kept for the next ask.
@@ -520,6 +521,34 @@ impl Platform for WinitPlatform {
     }
 }
 
+/// The host's side of a view the app added: what its handle asks reaches the main loop on a turn of
+/// its own, in order with the app's other requests, as a window's code's changes to its own view
+/// do.
+struct WinitEmbeddedView {
+    view: ViewId,
+    requests: Rc<AppRequests>,
+}
+
+impl WinitEmbeddedView {
+    fn send(&self, request: EmbedderRequest) {
+        self.requests.send(AppRequest::Embedder(Box::new(request)));
+    }
+}
+
+impl HostEmbeddedView for WinitEmbeddedView {
+    fn set_metrics(&self, metrics: ViewMetrics) {
+        self.send(EmbedderRequest::SetViewMetrics(self.view, metrics));
+    }
+
+    fn set_in_sight(&self, in_sight: bool) {
+        self.send(EmbedderRequest::SetViewInSight(self.view, in_sight));
+    }
+
+    fn remove(&self) {
+        self.send(EmbedderRequest::RemoveView(self.view));
+    }
+}
+
 /// The views the app adds on layers of its own, which only macOS draws (`view_embedder`).
 impl ViewEmbedder for WinitPlatform {
     /// A view made now, drawing into `layer`'s content and seeing through where `layer` is not
@@ -531,35 +560,18 @@ impl ViewEmbedder for WinitPlatform {
         metrics: ViewMetrics,
         host: Rc<dyn ViewHost>,
         initial_data: Option<String>,
-    ) -> Result<RequestId, ViewError> {
+    ) -> Result<EmbeddedView, ViewError> {
         let (view_layer, opaque) = System::view_layer_on(layer).ok_or(ViewError::Unsupported)?;
         let request_id = self.take_request_id();
-        let view = WinitView::new(
-            self.state.views().take_id(),
-            self.state.gpu(),
-            !opaque,
-            host,
-        )
-        .with_request(request_id, initial_data);
+        let id = self.state.views().take_id();
+        let view = WinitView::new(id, self.state.gpu(), !opaque, host)
+            .with_request(request_id, initial_data);
         self.send_to_embedder(EmbedderRequest::AddView(Rc::new(view), view_layer, metrics));
-        Ok(request_id)
-    }
-
-    /// On a turn of the main loop, as a window's code gives its view metrics, unless the registry
-    /// refuses a view the app did not add (`views.rs`).
-    fn set_view_metrics(&self, view: ViewId, metrics: ViewMetrics) {
-        self.send_to_embedder(EmbedderRequest::SetViewMetrics(view, metrics));
-    }
-
-    /// On a turn of the main loop, as a window's code says its view is in sight, refused as
-    /// metrics are.
-    fn set_view_in_sight(&self, view: ViewId, in_sight: bool) {
-        self.send_to_embedder(EmbedderRequest::SetViewInSight(view, in_sight));
-    }
-
-    /// On a turn of the main loop, refused as metrics are.
-    fn remove_view(&self, view: ViewId) {
-        self.send_to_embedder(EmbedderRequest::RemoveView(view));
+        let embedded = WinitEmbeddedView {
+            view: id,
+            requests: Rc::clone(self.state.requests()),
+        };
+        Ok(EmbeddedView::new(request_id, Box::new(embedded)))
     }
 
     /// On a turn of the main loop, as the host's own reports are sent.

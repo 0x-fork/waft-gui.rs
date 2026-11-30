@@ -17,7 +17,6 @@ use crate::os::System;
 use crate::os::capabilities::{FramePresentation, TrackpadTouches, WindowVisibility};
 use crate::screens::screen_of;
 use crate::view_focus;
-use crate::views::Holder;
 use crate::windows::{OpenWindow, OpenedWindow, RequestedWindow, WindowObservers, window_metrics};
 
 use super::{MainLoop, MainLoopEvent};
@@ -69,7 +68,7 @@ impl<C: EmbedderClient> MainLoop<C> {
         self.windows().add(open.clone(), hold, observers);
         let metrics = window_metrics(&*open.window);
         let view = Rc::clone(&open.view);
-        self.add_view(event_loop, view, view_layer, metrics, Holder::Window);
+        self.add_view(event_loop, view, view_layer, metrics);
         self.set_view_in_sight(open.view.id(), is_in_sight(&open));
         self.read_theme_of(&*open.window);
     }

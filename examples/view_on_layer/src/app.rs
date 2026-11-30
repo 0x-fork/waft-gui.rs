@@ -9,8 +9,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use waft_embedder::{
-    Color, CompositionLayer, Contact, Matrix4, Mutator, Placement, PointerReport, Rect,
-    ReportedChange, SystemMouseCursorKind, TextDirection, TextInputHost, ViewConstraints,
+    Color, CompositionLayer, Contact, EmbeddedView, Matrix4, Mutator, Placement, PointerReport,
+    Rect, ReportedChange, SystemMouseCursorKind, TextDirection, TextInputHost, ViewConstraints,
     ViewFocusDirection, ViewFocusState, ViewHost, ViewMetrics, ViewRef, WindowConfig, WindowRef,
 };
 use waft_embedder_winit::{LinuxSettings, WinitEmbedder, WinitPlatform};
@@ -132,10 +132,10 @@ fn add_counter_in(app: &mut App, window_view: ViewRef, window: &WindowRef) {
     let host = Rc::new(ThroughWindow(Rc::clone(&window_view)));
     let platform = app.platform();
     let embedder = platform.view_embedder().expect(EMBEDS_VIEWS);
-    embedder
+    let counter = embedder
         .add_view(&layer, metrics, host, Some(COUNTER.to_owned()))
         .expect("the macOS host adds a view on a layer of its compositor's");
-    follow_window(app, window_view, layer, metrics);
+    follow_window(app, window_view, layer, metrics, counter);
 }
 
 /// The counter's view, once it has arrived.
@@ -196,13 +196,15 @@ fn place_in_window(
 }
 
 /// At each frame after the window resizes or moves to another screen, places the counter's layer
-/// again and gives its view the metrics it now has; `placed_for` are the metrics the layer was
-/// placed for last.
+/// again and gives its view the metrics it now has, through `counter`, its handle, which the frame
+/// callback keeps, and with it the view, for as long as the app runs; `placed_for` are the metrics
+/// the layer was placed for last.
 fn follow_window(
     app: &mut App,
     window_view: ViewRef,
     layer: Arc<dyn CompositionLayer>,
     placed_for: ViewMetrics,
+    counter: EmbeddedView,
 ) {
     let placed_for = Cell::new(placed_for);
     SchedulerBinding::add_persistent_frame_callback(
@@ -217,9 +219,7 @@ fn follow_window(
             if let Some(view) = counter_view(app)
                 && view.metrics() != metrics
             {
-                let platform = app.platform();
-                let embedder = platform.view_embedder().expect(EMBEDS_VIEWS);
-                embedder.set_view_metrics(view.id(), metrics);
+                counter.set_metrics(metrics);
             }
         }),
     );

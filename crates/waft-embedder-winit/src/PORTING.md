@@ -20,9 +20,9 @@ Embedder implementation references: Flutter's C++ engine under `flutter/engine/s
 
 ## lib.rs / main_loop/
 
-- Change: the app's metrics, sight and removal of a view are refused for a view it did not add, a window's, and the first refusal is printed, where Flutter's embedder API takes them for any view.
+- Change: the app gives metrics, sight and removal only to a view it added, through the handle `add_view` answers, where Flutter's embedder API takes them for any view's id.
   Reason: platform — a window's view takes its size, its sight and its end from its window, which the host holds.
-  Affect: an app that resizes or removes a window's view sees nothing change.
+  Affect: an app has no call to resize or remove a window's view, and an added view lives as long as its handle.
 
 - Change: the app says whether a view it added is in sight, and the host holds the view's frames while it is not, where Flutter's embedder API has no such call and an embedder stops its own vsync for what nobody sees.
   Reason: platform — only the app knows where it placed the view's layer and whether anything shows it, as only a window's code knows its window is minimized or covered.
