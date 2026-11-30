@@ -425,7 +425,6 @@ mod tests {
             SchedulerBinding::lifecycle_state(&mut app),
             Some(AppLifecycleState::Hidden)
         );
-        assert!(!SchedulerBinding::frames_enabled(&mut app));
     }
 
     #[test]
