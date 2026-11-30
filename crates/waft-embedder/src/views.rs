@@ -66,6 +66,22 @@ impl ViewPadding {
     };
 }
 
+/// The strip along a view's top that the system's window buttons sit in, as Windows's
+/// `AppWindowTitleBar` reports it (`Height`, `LeftInset`, `RightInset`) and the web's window
+/// controls overlay its title bar area. The view's padding already keeps content below it; a title
+/// bar that draws in the strip keeps its items clear of the insets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TitleBarArea {
+    /// How far the strip reaches down from the view's top.
+    pub height: f64,
+    /// How much of the strip the system keeps from its left end: its buttons where they are on
+    /// that side, else as much as the window's rounded corner takes.
+    pub left_inset: f64,
+    /// How much of the strip the system keeps from its right end, as `left_inset` is kept.
+    pub right_inset: f64,
+}
+
 /// Immutable layout constraints for a view (`dart:ui` `ViewConstraints`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -131,6 +147,10 @@ pub struct ViewMetrics {
     /// which `FlutterView.display` looks up. `None` while it is on none the host can name, as a
     /// view without a window is.
     pub screen: Option<ScreenId>,
+    /// The strip the system's window buttons sit in over the view, in physical pixels, which
+    /// `view_padding.top` already covers; `None` while no buttons are over the view, as in full
+    /// screen and on a phone. dart:ui has no counterpart.
+    pub title_bar_area: Option<TitleBarArea>,
 }
 
 impl Default for ViewMetrics {
@@ -144,6 +164,7 @@ impl Default for ViewMetrics {
             view_insets: ViewPadding::ZERO,
             system_gesture_insets: ViewPadding::ZERO,
             screen: None,
+            title_bar_area: None,
         }
     }
 }

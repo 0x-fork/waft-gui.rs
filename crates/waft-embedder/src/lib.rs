@@ -177,8 +177,8 @@ pub use text_editing::*;
 pub use text_input::*;
 pub use views::{
     EmbeddedView, GestureSettings, HostEmbeddedView, SystemBars, SystemBarsBehavior, TextInputHost,
-    View, ViewConstraints, ViewEmbedder, ViewFocusDirection, ViewFocusEvent, ViewFocusState,
-    ViewHost, ViewId, ViewMetrics, ViewPadding,
+    TitleBarArea, View, ViewConstraints, ViewEmbedder, ViewFocusDirection, ViewFocusEvent,
+    ViewFocusState, ViewHost, ViewId, ViewMetrics, ViewPadding,
 };
 pub use vsync::{VsyncObserver, VsyncWaiter};
 pub use web_time::Instant;

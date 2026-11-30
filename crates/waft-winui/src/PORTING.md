@@ -38,9 +38,9 @@ prefixes a type of its own, as decided for WaOS's docs:
   Reason: platform — WinUI's body text is `BodyTextBlockStyle`, whose family is `ContentControlThemeFontFamily`.
   Affect: a `Text` with no style draws in Selawik at 14 points in the theme's primary text colour, changing with the theme.
 
-- Change: `FluentApp` wraps its pages in a `ScrollConfiguration` with [`FluentScrollBehavior`](crate::FluentScrollBehavior): a two-point `ScrollBarForeground` bar, shown while scrolling, and clamping with no glow or stretch.
+- Change: `FluentApp` wraps its pages in a `ScrollConfiguration` with [`FluentScrollBehavior`](crate::FluentScrollBehavior): a two-point `ScrollBarForeground` bar, shown while scrolling, and no glow or stretch at the edge.
   Reason: platform — WinUI's `ScrollViewer` has auto-hiding overlay bars and no overscroll indicator.
-  Affect: scrollables show a thin bar in the theme's colour and stop at the edge on every system, where the default behaviour glows on Android and Fuchsia.
+  Affect: scrollables show a thin bar in the theme's colour and nothing at the edge, where the default behaviour glows on Android and Fuchsia; they bounce on iOS and macOS and clamp elsewhere, as the default does.
 
 - Change: `FluentApp` wraps its pages in `DefaultSelectionStyle` with the accent's `base` at 40% for a selection and the accent for a caret, where `MaterialApp` uses its primary colour.
   Reason: platform — WinUI's selection highlight is the system accent.

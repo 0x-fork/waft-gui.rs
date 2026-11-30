@@ -29,6 +29,7 @@ use waft_embedder::{
 
 use crate::gpu::Gpu;
 use crate::keyboard_inset::{KeyboardChange, ScreenRect};
+use crate::layout_regions::corner_adapted_safe_area;
 use crate::lifecycle::SceneState;
 use crate::metrics::Geometry;
 use crate::picture::ViewPicture;
@@ -220,6 +221,7 @@ impl IosView {
                 right: safe_area.right,
                 bottom: safe_area.bottom,
             },
+            corner_adapted_safe_area: corner_adapted_safe_area(&window.view),
             keyboard_inset: self.keyboard_inset.get(),
             screen: Some(SCREEN),
         })

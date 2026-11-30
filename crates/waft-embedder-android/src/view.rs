@@ -493,6 +493,7 @@ impl Geometry {
             view_insets,
             system_gesture_insets,
             screen: self.screen,
+            title_bar_area: None,
         }
     }
 }

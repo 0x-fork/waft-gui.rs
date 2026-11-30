@@ -287,6 +287,10 @@ Ported against Flutter `9c427b5d7b`.
   Reason: platform — there are no method channels; the host trait is the channel.
   Affect: a caller sees the absent IME as a `None` it can act on, where a focused field still edits from key events but nothing composing reaches the platform.
 
+- Change: `ViewMetrics::title_bar_area` reports the strip along the view's top that the system's window buttons sit in, its height and how much the buttons take at each end, and `view_padding.top` reaches below it.
+  Reason: platform — iPadOS, Windows, Android and the web each report that strip when an app draws under its window buttons, which dart:ui has no field for.
+  Affect: content inside the padding stays clear of the window buttons, and a title bar can put its items beside them.
+
 ## pointer_report.rs → the embedder API's `FlutterPointerEvent` (`embedder.h`), copied into `PointerData` as `FlutterEngineSendPointerEvent` does
 
 - Change: a host reports a `PointerReport`, whose `ReportedChange` carries only the fields its change uses (buttons, a scroll's delta, a pan-zoom's totals), where `FlutterPointerEvent` is one flat struct whose phase and signal kind say which of its fields count.
