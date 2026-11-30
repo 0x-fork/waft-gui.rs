@@ -15,6 +15,11 @@
 //! scene instead, since the framework draws only when asked, and draws it again when the
 //! system says the window can take it, as Flutter's `DrawLastLayerTree` does.
 //!
+//! On Wayland a present waits for the compositor to have used the last one, which it never says
+//! of a window it does not show. A scene is not presented until the compositor is ready for it
+//! (`ViewLayer::is_ready_for_present`), and is owed until winit's `RedrawRequested` says it is
+//! (`os/linux/composition.rs`).
+//!
 //! The surface is the system's to give and take, winit's `can_create_surfaces` and
 //! `destroy_surfaces`: a rasterizer starts without one, and one taken away is made again from the
 //! same layer when the system gives it back. Without a surface, or without a layer, nothing is
@@ -135,6 +140,15 @@ impl Rasterizer {
         self.last_scene.hand_over(scene);
         self.keep_alpha_once_layers_are_placed(slices);
         self.show(slices);
+    }
+
+    /// The system asked for the window's next frame: the compositor is ready for a present, and
+    /// the last scene is shown again if the surface does not show it.
+    pub(crate) fn redraw_requested(&mut self) {
+        if let Some(layer) = &self.layer {
+            layer.redraw_requested();
+        }
+        self.draw_last_scene();
     }
 
     /// Shows the last scene again if the surface does not show it: an owed frame, paid without
@@ -297,6 +311,14 @@ impl Rasterizer {
     /// Shows the last scene, whose slices are `slices`, drawn or not, or records why the surface
     /// refused it, so that it is shown when the refusal ends.
     fn show(&mut self, slices: &Slices) {
+        if self
+            .layer
+            .as_ref()
+            .is_some_and(|layer| !layer.is_ready_for_present())
+        {
+            self.last_scene.wait_for_compositor();
+            return;
+        }
         let drawing = FrameDrawing::of(
             slices.paints(),
             self.shows_painted_frame,
@@ -504,6 +526,12 @@ impl LastScene {
                 self.refused = Some(refused);
             }
         }
+    }
+
+    /// The compositor is not ready for the last scene: it is owed until the system asks for a
+    /// redraw, which says the compositor is.
+    fn wait_for_compositor(&mut self) {
+        self.on_screen = false;
     }
 
     /// The last scene handed over, shown or not.

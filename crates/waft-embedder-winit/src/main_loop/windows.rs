@@ -179,16 +179,17 @@ impl<C: EmbedderClient> MainLoop<C> {
         }
     }
 
-    /// Only the system asks winit for redraws; the framework's frames come at the display's
-    /// vsyncs. A window seen again, which is the system's word that its surface
-    /// takes frames now, or one the system wants repainted, gets its latest picture
-    /// presented again if it is not on the surface; otherwise the content is current and
-    /// nothing is drawn.
+    /// Only the system asks winit for redraws, and a Wayland window's last present, for its
+    /// frame callback; the framework's frames come at the display's vsyncs. A window seen again,
+    /// which is the system's word that its surface takes frames now, one the system wants
+    /// repainted, or one whose compositor is ready for its next present, gets its latest picture
+    /// presented again if it is not on the surface; otherwise the content is current and nothing
+    /// is drawn.
     pub(super) fn on_redraw_requested(&mut self, id: WindowId) {
         let Some(open) = self.windows().by_window(id) else {
             return;
         };
-        open.view.draw_last_scene();
+        open.view.redraw_requested();
         self.request_vsync_if_wanted(open.view.id());
     }
 

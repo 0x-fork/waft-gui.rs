@@ -42,6 +42,15 @@ pub(crate) trait WindowComposition {
 
     /// The view's drawing is about to present ([`ViewLayer::will_present`]). Main thread.
     fn will_present(&self) {}
+
+    /// Whether the compositor is ready for the next present ([`ViewLayer::is_ready_for_present`]).
+    /// Main thread.
+    fn is_ready_for_present(&self) -> bool {
+        true
+    }
+
+    /// The system asked for the window's next frame ([`ViewLayer::redraw_requested`]). Main thread.
+    fn redraw_requested(&self) {}
 }
 
 /// A window's view's layer that is the window itself, drawn into through the window's handle, with
@@ -101,5 +110,13 @@ impl<C: WindowComposition> ViewLayer for WindowHandleLayer<C> {
 
     fn will_present(&self) {
         self.composition.will_present();
+    }
+
+    fn is_ready_for_present(&self) -> bool {
+        self.composition.is_ready_for_present()
+    }
+
+    fn redraw_requested(&self) {
+        self.composition.redraw_requested();
     }
 }
