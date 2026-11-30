@@ -125,11 +125,13 @@ pub(crate) trait WindowMotion {
 /// What a window's configuration asks for beyond what winit's attributes carry, and how a window is
 /// brought forward.
 pub(crate) trait WindowChrome {
-    /// Whether a window is made hidden and shown, as the app asked, once its view's first frame
-    /// is presented, as Flutter's Windows embedder does: where a window shown at once would show
-    /// empty until then, as a Windows window drawn through DirectComposition alone does. Not
-    /// where the system refuses a frame for a window off screen, as macOS does.
-    const SHOWS_WINDOW_AT_FIRST_FRAME: bool = false;
+    /// Whether a window shown before its view's first frame is seen empty until then, as a Windows
+    /// window that shows its DirectComposition visuals alone is, with no redirection bitmap for
+    /// Windows to paint. Where it is, a window made visible shows with that frame
+    /// (`host_window.rs`). Elsewhere a window shows at once: macOS and X11 show its background
+    /// until then, Wayland maps it with its first buffer, and macOS gives a window it does not
+    /// show no frame.
+    const EMPTY_UNTIL_FIRST_FRAME: bool = false;
 
     /// winit's attributes with the system's own for `config` and the app's `linux` settings, made
     /// once: winit takes one set of a system's attributes per window, so they are all made here.
@@ -153,6 +155,14 @@ pub(crate) trait WindowChrome {
     /// it take the focus the desktop meant for that launch; nothing where the system has no such
     /// token.
     fn activate_with_token(_window: &dyn Window, _token: &str) {}
+
+    /// Makes `window` visible without taking the focus (`HostWindow::show`): winit's showing where
+    /// the system has nothing of its own, which on X11 maps the window, whose focus the window
+    /// manager decides, and on Wayland does nothing, a window showing with its first buffer, whose
+    /// focus the compositor decides.
+    fn show(window: &dyn Window) {
+        window.set_visible(true);
+    }
 
     /// Flutter's `WindowController.activate` on this system (`HostWindow::activate`): winit's
     /// `focus_window` where the system has nothing of its own, which brings a window forward on
@@ -398,10 +408,28 @@ pub(crate) trait ViewLayer {
     /// are not drawn and the empty ones. Main thread.
     fn show_background(&self, _color: valo::Color) {}
 
+    /// The view's drawing has `alpha` from now on, as its surfaces are made with: where the
+    /// window says apart from its drawing whether it is opaque, as a Wayland surface's opaque
+    /// region does, it says so only while the drawing is. Main thread.
+    fn set_alpha(&self, _alpha: valo::SurfaceAlpha) {}
+
     /// The view's drawing is about to present: what the system shows of its scenes' placements
     /// with that present is handed to the compositor now, where it is not by the present itself.
     /// Main thread.
     fn will_present(&self) {}
+
+    /// Whether the compositor is ready for the view's next present. Where a present waits for the
+    /// compositor to have used the last one, as on Wayland (the surface's frame callback), it would
+    /// block the main thread until then, which for a window the compositor does not show is until
+    /// it shows again: the scene is owed instead, and presented when the system asks for a redraw
+    /// ([`redraw_requested`](Self::redraw_requested)). Always ready by default. Main thread.
+    fn is_ready_for_present(&self) -> bool {
+        true
+    }
+
+    /// The system asked for the window's next frame, winit's `RedrawRequested`, which on Wayland
+    /// comes only once the compositor is ready for it. Main thread.
+    fn redraw_requested(&self) {}
 }
 
 /// Menus the system draws itself (`menus/`): each place is the system's, or none where it has

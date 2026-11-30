@@ -27,7 +27,8 @@ use crate::windows::RequestedWindow;
 pub(crate) enum AppRequest {
     /// Draw a frame of this view at the next vsync of its window's screen.
     RequestFrame(ViewId),
-    /// What the framework asks of the windows: opening, closing and focusing them.
+    /// What the framework asks of the windows: opening, closing and focusing them, and a size it
+    /// gave one that the system applied at once.
     Window(WindowRequest),
     /// What the app asks of the views it embeds, through the platform's `ViewEmbedder`. Boxed, as
     /// a window's opening is: both are far larger than the other requests.
@@ -48,6 +49,10 @@ pub(crate) enum WindowRequest {
     Close(WindowId),
     /// Focus a view's window, or give up its focus.
     ChangeFocus(ViewFocusEvent),
+    /// A created window's surface took the size the app gave it at once, as on Wayland: winit
+    /// then answers `request_surface_size` with that size and may report no `SurfaceResized`, so
+    /// the answer is served as that event, as Bevy serves it as a resize.
+    SurfaceResized(WindowId),
 }
 
 /// The app's exit.
@@ -58,8 +63,9 @@ pub(crate) enum ExitRequest {
     Answer(AppExitResponse),
 }
 
-/// What the app asks, through the platform's `ViewEmbedder`, of the views it embeds: what a window
-/// does for its own view, and what the system tells the framework of one.
+/// What the app asks of the views it embeds, through the platform's `ViewEmbedder` and each view's
+/// handle (`EmbeddedView`): what a window does for its own view, and what the system tells the
+/// framework of one.
 pub(crate) enum EmbedderRequest {
     /// Add this view the app asked for on its layer, at these metrics: Flutter's `AddView`.
     AddView(Rc<WinitView>, ViewLayer, ViewMetrics),

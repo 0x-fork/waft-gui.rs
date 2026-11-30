@@ -12,7 +12,10 @@
 //! (`arguments`).
 //!
 //! There is no question: the user turns an app's notifications off in Settings, which the
-//! notifier answers (`ToastNotifier.Setting`).
+//! notifier answers (`ToastNotifier.Setting`) to the permission's question alone. A post never
+//! reads it first: `ToastNotifier.Show` shows nothing for an app turned off, as Chromium shows its
+//! toasts whatever the setting reads (`NotificationPlatformBridgeWinImpl::Display`), and an app
+//! that has shown no toast yet has no setting there, which the notifier fails to read.
 //!
 //! The process may also post as another app the platform knows (`notifications_of`): the same
 //! toasts under that app's AppUserModelID, its clicks carrying the ID.
@@ -104,7 +107,6 @@ impl Toasts {
 
     /// Shows `notification` at once, in place of any toast shown or scheduled under its id.
     fn show(&self, notification: &Notification) -> Result<(), NotificationError> {
-        self.allowed()?;
         let tag = HSTRING::from(toast::tag(&notification.id));
         self.unschedule(&tag).map_err(failed)?;
         let shown =
@@ -128,7 +130,6 @@ impl Toasts {
         notification: &Notification,
         ticks: i64,
     ) -> Result<(), NotificationError> {
-        self.allowed()?;
         let tag = HSTRING::from(toast::tag(&notification.id));
         self.unschedule(&tag).map_err(failed)?;
         let scheduled = ScheduledToastNotification::CreateScheduledToastNotification(
@@ -155,11 +156,8 @@ impl Toasts {
     }
 
     /// Whether the user lets the app notify, as Settings has it.
-    fn allowed(&self) -> Result<(), NotificationError> {
-        match self.notifier.Setting().map_err(failed)? {
-            NotificationSetting::Enabled => Ok(()),
-            _ => Err(NotificationError::Denied),
-        }
+    fn allowed(&self) -> bool {
+        allows(self.notifier.Setting())
     }
 }
 
@@ -193,9 +191,10 @@ impl Notifications for Toasts {
 /// Settings' switch for the app, which the platform never asks the user about.
 impl NotificationPermission for Toasts {
     fn state(&self) -> PermissionFuture {
-        let state = match self.allowed() {
-            Ok(()) => PermissionState::Granted,
-            Err(_) => PermissionState::Denied,
+        let state = if self.allowed() {
+            PermissionState::Granted
+        } else {
+            PermissionState::Denied
         };
         Box::pin(std::future::ready(state))
     }
@@ -293,10 +292,44 @@ fn document(notification: &Notification) -> Result<XmlDocument, NotificationErro
     Ok(document)
 }
 
+/// Whether `setting`, as the notifier read it, lets the app notify: unless the user, a policy or
+/// the app's manifest turned it off. One the notifier cannot read is not turned off: an app that
+/// has shown no toast yet has none ("Element not found").
+fn allows(setting: windows::core::Result<NotificationSetting>) -> bool {
+    matches!(setting, Ok(NotificationSetting::Enabled) | Err(_))
+}
+
 fn failed(error: windows::core::Error) -> NotificationError {
     NotificationError::Failed(error.message())
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::ERROR_NOT_FOUND;
+    use windows::core::Error;
+
+    use super::*;
+
+    #[test]
+    fn an_app_that_has_shown_no_toast_yet_may_notify() {
+        let no_setting_yet = Err(Error::from(ERROR_NOT_FOUND.to_hresult()));
+        assert!(allows(no_setting_yet));
+    }
+
+    #[test]
+    fn a_setting_turned_off_denies() {
+        assert!(allows(Ok(NotificationSetting::Enabled)));
+        for off in [
+            NotificationSetting::DisabledForApplication,
+            NotificationSetting::DisabledForUser,
+            NotificationSetting::DisabledByGroupPolicy,
+            NotificationSetting::DisabledByManifest,
+        ] {
+            assert!(!allows(Ok(off)), "{off:?}");
+        }
+    }
 }

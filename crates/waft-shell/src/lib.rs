@@ -664,7 +664,19 @@ mod tests {
             SchedulerBinding::lifecycle_state(&mut app),
             Some(AppLifecycleState::Hidden)
         );
-        assert!(!SchedulerBinding::frames_enabled(&mut app));
+    }
+
+    // Waft pauses each view out of sight in its host, not every view while the app is hidden:
+    // a view the app added in another application's window, still in sight, keeps drawing.
+    #[test]
+    fn a_view_is_given_frames_while_the_app_is_hidden() {
+        let platform = Rc::new(TestPlatform::new().with_views(&[IMPLICIT_VIEW_ID]));
+        let mut shell = Shell::new(platform.clone(), |_app| {});
+        shell.app_lifecycle_state_changed(AppLifecycleState::Hidden);
+        platform.take_frame_requests();
+
+        SchedulerBinding::schedule_frame(&mut shell.app(), FrameTarget::View(IMPLICIT_VIEW_ID));
+        assert_eq!(platform.take_frame_requests(), [IMPLICIT_VIEW_ID]);
     }
 
     #[test]

@@ -222,11 +222,10 @@ fn choose(choices: &Entity<Choices>, what: &'static str) -> VoidCallback {
     })
 }
 
-/// Shows the app's window and activates it, which brings it in front.
+/// Activates the app's window, which shows it and brings it in front.
 fn bring_window_forward(app: &mut App) {
     let platform = app.platform();
     for window in platform.views().iter().filter_map(|view| view.window()) {
-        window.show();
         window.activate();
     }
 }

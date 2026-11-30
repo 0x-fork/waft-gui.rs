@@ -97,7 +97,8 @@ impl MockNotifications {
         MockNotifications(Rc::new(state))
     }
 
-    /// Whether the app may notify, without asking: a post never asks.
+    /// Whether the system's own post refuses the app, as macOS's `add` does an app the user has not
+    /// allowed: a post never asks.
     fn allowed(&self) -> Result<(), NotificationError> {
         let state = self
             .0

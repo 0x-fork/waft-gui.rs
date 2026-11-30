@@ -261,23 +261,9 @@ impl Ticker {
     /// A ticker that is muted can be active (see [`Ticker::is_active`]) yet
     /// not be ticking. In that case, the ticker will not call its callback,
     /// and `is_ticking` will be false, but time will still be progressing.
-    ///
-    /// This will return false if frames are not currently enabled.
     #[allow(clippy::wrong_self_convention)]
     pub fn is_ticking(self: Handle<Self>, app: &mut App) -> bool {
-        if app.get(self).future.is_none() {
-            return false;
-        }
-        if app.get(self).muted {
-            return false;
-        }
-        if SchedulerBinding::frames_enabled(app) {
-            return true;
-        }
-        if SchedulerBinding::scheduler_phase(app) != SchedulerPhase::Idle {
-            return true;
-        } // for example, we might be in a warm-up frame or forced frame
-        false
+        app.get(self).future.is_some() && !app.get(self).muted
     }
 
     /// Starts the clock for this [`Ticker`]. If the ticker is not muted, then

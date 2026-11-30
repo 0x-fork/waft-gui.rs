@@ -5,9 +5,12 @@ Ported against: ed2132410ee94b5a590cb7f67cee7a6ea9101a60
 ## Identical
 
 - priority.rs → priority.dart
-- binding.rs `handle_app_lifecycle_state_changed` → `SchedulerBinding.handleAppLifecycleStateChanged`, which the widgets binding's override extends to tell its observers
 
 ## binding.rs → binding.dart
+
+- Change: the lifecycle state turns no frames off: `SchedulerBinding` has no `framesEnabled`, `handle_app_lifecycle_state_changed` records the state and tells the observers, and `Ticker::is_ticking` answers whether the ticker is active and not muted.
+  Reason: platform — the host pauses each view out of sight, a window's as its window shows, a view the app added as the app says, where Flutter has no per-view pause and stops every frame while the application is hidden.
+  Affect: a view in sight draws whatever the lifecycle state, a view the app added in another application's window included, and one out of sight does not; work an app wants paused while it is hidden listens to the lifecycle.
 
 - Change: a frame is a refresh of the views on one screen that asked for one, and every request for a frame names one view or every view, where Flutter's one frame is of every view.
   Reason: platform — the host refreshes each screen at its own rate and gives a minimized or occluded window no frames.

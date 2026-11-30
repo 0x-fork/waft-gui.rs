@@ -14,7 +14,8 @@
 //!    [`MultiViewApp`]'s builder.
 //! 4. Everything about a view is reached from the view: its window (`View::window`), its host,
 //!    its metrics; inside its content, through `View::of` and `WindowScope::of`. An app that hosts
-//!    a view on its own layer gives it its metrics, sight, input and removal through the
+//!    a view on its own layer gives it its metrics and sight through the view's handle
+//!    (`EmbeddedView`), which removes the view as it is dropped, and its input through the
 //!    `ViewEmbedder`, by the view's id, learned as it arrives.
 //!
 //! A [`MultiViewApp`] is what an app shows in each of its views, as a SwiftUI app's scenes are: its
@@ -339,7 +340,8 @@ mod tests {
             ..ViewMetrics::default()
         };
         let embedder = tester.platform().view_embedder().expect("a view embedder");
-        embedder
+        // The view lives as long as its handle.
+        let _embedded = embedder
             .add_view(
                 &layer,
                 metrics,

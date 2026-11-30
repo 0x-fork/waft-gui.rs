@@ -210,7 +210,6 @@ pub struct SchedulerBinding {
     /// The views of the frame under way; read only while one is.
     current_frame_views: Vec<ViewId>,
     lifecycle_state: Option<AppLifecycleState>,
-    frames_enabled: bool,
     time_dilation: f64,
     first_raw_time_stamp_in_epoch: Option<Duration>,
     epoch_start: Duration,
@@ -251,7 +250,6 @@ impl Default for SchedulerBinding {
             scheduler_phase: Rc::new(Cell::new(SchedulerPhase::Idle)),
             current_frame_views: Vec::new(),
             lifecycle_state: None,
-            frames_enabled: true,
             time_dilation: 1.0,
             first_raw_time_stamp_in_epoch: None,
             epoch_start: Duration::ZERO,
@@ -299,8 +297,10 @@ impl SchedulerBinding {
     /// This method exposes notifications from `SystemChannels.lifecycle`, which the host
     /// sends through `EmbedderClient::app_lifecycle_state_changed`.
     ///
-    /// It records the state and turns frames on or off, then runs the override the widgets
-    /// binding registered, which tells the observers, as Dart's does after its `super` call.
+    /// It records the state, then runs the override the widgets binding registered, which tells
+    /// the observers, as Dart's does after its `super` call. It turns no frames off: Waft pauses
+    /// each view out of sight in its host, where Flutter, which has no per-view pause, stops every
+    /// frame while the application is hidden.
     pub fn handle_app_lifecycle_state_changed(app: &mut App, state: AppLifecycleState) {
         let this = SchedulerBinding::instance(app);
         SchedulerBinding::record_app_lifecycle_state(app, state);
@@ -314,18 +314,7 @@ impl SchedulerBinding {
     /// `super` call reaches.
     fn record_app_lifecycle_state(app: &mut App, state: AppLifecycleState) {
         let this = SchedulerBinding::instance(app);
-        if app.get(this).lifecycle_state == Some(state) {
-            return;
-        }
         app.get_mut(this).lifecycle_state = Some(state);
-        match state {
-            AppLifecycleState::Resumed | AppLifecycleState::Inactive => {
-                SchedulerBinding::set_frames_enabled_state(app, true);
-            }
-            AppLifecycleState::Hidden | AppLifecycleState::Paused | AppLifecycleState::Detached => {
-                SchedulerBinding::set_frames_enabled_state(app, false);
-            }
-        }
     }
 
     /// The current number of transient frame callbacks scheduled.
@@ -458,27 +447,6 @@ impl SchedulerBinding {
         app.get(this).scheduler_phase.get()
     }
 
-    /// Whether frames are currently being scheduled when
-    /// [`schedule_frame`](SchedulerBinding::schedule_frame) is called.
-    ///
-    /// This value depends on the value of the
-    /// [`lifecycle_state`](SchedulerBinding::lifecycle_state).
-    pub fn frames_enabled(app: &mut App) -> bool {
-        let this = SchedulerBinding::instance(app);
-        app.get(this).frames_enabled
-    }
-
-    fn set_frames_enabled_state(app: &mut App, enabled: bool) {
-        let this = SchedulerBinding::instance(app);
-        if app.get(this).frames_enabled == enabled {
-            return;
-        }
-        app.get_mut(this).frames_enabled = enabled;
-        if enabled {
-            SchedulerBinding::schedule_frame(app, FrameTarget::EveryView);
-        }
-    }
-
     /// Schedules a new frame of `target` using
     /// [`schedule_frame`](SchedulerBinding::schedule_frame) for each of its views whose frame is
     /// not currently being produced.
@@ -502,16 +470,11 @@ impl SchedulerBinding {
             .into_iter()
             .filter(|view| !in_frame.contains(view))
             .collect();
-        if SchedulerBinding::frames_enabled(app) {
-            SchedulerBinding::request_frames(app, &views);
-        }
+        SchedulerBinding::request_frames(app, &views);
     }
 
     /// If necessary, schedules a new frame of each view `target` names.
     pub fn schedule_frame(app: &mut App, target: FrameTarget) {
-        if !SchedulerBinding::frames_enabled(app) {
-            return;
-        }
         let views = SchedulerBinding::views_of(app, target);
         SchedulerBinding::request_frames(app, &views);
     }
@@ -1145,38 +1108,24 @@ mod tests {
         assert!(SchedulerBinding::has_scheduled_frame(&mut app));
     }
 
-    // binding_test.dart 'Application lifecycle affects frame scheduling', without the forced
-    // and warm-up frames.
+    // binding_test.dart 'Application lifecycle affects frame scheduling', turned round: Waft
+    // pauses each view out of sight in its host, so no lifecycle state turns frames off.
     #[test]
-    fn the_application_lifecycle_affects_frame_scheduling() {
+    fn a_frame_is_scheduled_whatever_the_lifecycle_state() {
         let (cell, _platform) = app_with_views(&[IMPLICIT_VIEW_ID]);
         let mut app = cell.borrow_mut();
-        assert!(!SchedulerBinding::has_scheduled_frame(&mut app));
-
-        SchedulerBinding::handle_app_lifecycle_state_changed(&mut app, AppLifecycleState::Paused);
-        assert!(!SchedulerBinding::has_scheduled_frame(&mut app));
-
-        SchedulerBinding::handle_app_lifecycle_state_changed(&mut app, AppLifecycleState::Resumed);
-        assert!(SchedulerBinding::has_scheduled_frame(&mut app));
-        pump(&mut app, &[IMPLICIT_VIEW_ID], millis(10));
-        assert!(!SchedulerBinding::has_scheduled_frame(&mut app));
-
-        SchedulerBinding::handle_app_lifecycle_state_changed(&mut app, AppLifecycleState::Inactive);
-        assert!(!SchedulerBinding::has_scheduled_frame(&mut app));
-
-        SchedulerBinding::handle_app_lifecycle_state_changed(&mut app, AppLifecycleState::Hidden);
-        SchedulerBinding::schedule_frame(&mut app, FrameTarget::EveryView);
-        assert!(
-            !SchedulerBinding::has_scheduled_frame(&mut app),
-            "frames are disabled while hidden"
-        );
-        assert_eq!(
-            SchedulerBinding::lifecycle_state(&mut app),
-            Some(AppLifecycleState::Hidden)
-        );
-
-        SchedulerBinding::handle_app_lifecycle_state_changed(&mut app, AppLifecycleState::Inactive);
-        assert!(SchedulerBinding::has_scheduled_frame(&mut app));
+        for state in [
+            AppLifecycleState::Paused,
+            AppLifecycleState::Hidden,
+            AppLifecycleState::Detached,
+            AppLifecycleState::Inactive,
+            AppLifecycleState::Resumed,
+        ] {
+            SchedulerBinding::handle_app_lifecycle_state_changed(&mut app, state);
+            SchedulerBinding::schedule_frame(&mut app, FrameTarget::EveryView);
+            assert!(SchedulerBinding::has_scheduled_frame(&mut app), "{state:?}");
+            pump(&mut app, &[IMPLICIT_VIEW_ID], millis(10));
+        }
     }
 
     #[test]

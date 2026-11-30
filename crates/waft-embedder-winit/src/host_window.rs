@@ -7,12 +7,16 @@
 //! reading it at each report would never stop. A window maximized or returned moves, and the app
 //! hears of that.
 //!
-//! The handle keeps what the app asked about showing the window. Where the system shows a window
-//! at its view's first frame (`WindowChrome::SHOWS_WINDOW_AT_FIRST_FRAME`, Windows), the window is
-//! made hidden and shows once that frame is presented, as Flutter's Windows embedder has it; until
-//! then `show` and `hide` only say whether it shows then, and from then on they act at once. A
-//! window made with `visible: false` stays hidden until the app shows it. There is no timeout: a
-//! view that never presents a frame keeps its window hidden, as in Flutter.
+//! The handle keeps when the window first shows. Where a window shown before its view's first frame
+//! is seen empty until then (`WindowChrome::EMPTY_UNTIL_FIRST_FRAME`, Windows), a window made
+//! `visible` is made hidden and shows with that frame, activated, as Flutter's Windows host shows a
+//! new window at its first frame and Chromium's activates a window it shows as a normal one
+//! (`HWNDMessageHandler::Show`): opened from a shortcut while another app's window is in front, it
+//! comes in front of it. `show`, `hide` and `activate` act at once and end the wait: an early
+//! `hide` keeps the window hidden, and `activate` shows it, as Flutter's `activate` restores a
+//! window with `SW_RESTORE`. A window made with
+//! `visible: false` stays hidden until the app shows it. There is no timeout: a view that never
+//! presents a frame keeps its window hidden, as in Flutter.
 //!
 //! The invariant a later editor could break: frames follow whether a view is in sight, and a view
 //! out of sight is served none (`frame_scheduler.rs`), so a window held hidden for its first frame
@@ -55,13 +59,14 @@ pub(crate) struct WinitWindow {
     reported: Cell<WindowState>,
 }
 
-/// When the app's asking to show or hide the window acts.
+/// When the window shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Showing {
-    /// The view's first frame is not presented yet: the window is hidden, and shows then if the
-    /// app last asked for it `visible`.
-    AtFirstFrame { visible: bool },
-    /// At once: the first frame was presented, or the system shows a window as it is made.
+    /// Made visible, the window is hidden until its view's first frame is presented, and shows
+    /// then.
+    AtFirstFrame,
+    /// As the app last asked, at once: the window was made hidden or shown, its first frame was
+    /// presented, or the app showed, hid or activated it.
     AtOnce,
 }
 
@@ -75,7 +80,7 @@ struct WindowState {
 
 impl WinitWindow {
     /// The handle on `window`, made `visible` or not as the app asked: shown already, or to show
-    /// at its view's first frame where the system shows a window then.
+    /// at its view's first frame where a window shown before it is seen empty.
     pub(crate) fn new(
         id: WindowId,
         window: Weak<dyn Window>,
@@ -83,8 +88,8 @@ impl WinitWindow {
         view: Rc<WinitView>,
         requests: Rc<AppRequests>,
     ) -> WinitWindow {
-        let showing = if System::SHOWS_WINDOW_AT_FIRST_FRAME {
-            Showing::AtFirstFrame { visible }
+        let showing = if visible && System::EMPTY_UNTIL_FIRST_FRAME {
+            Showing::AtFirstFrame
         } else {
             Showing::AtOnce
         };
@@ -101,23 +106,17 @@ impl WinitWindow {
         window
     }
 
-    /// The view's first frame was presented: a window waiting for it shows if the app asked for
-    /// it, activating as its configuration says, and the app's asking acts at once from now on.
+    /// The view's first frame was presented: a window waiting for it shows, activated, as a newly
+    /// opened window is.
     pub(crate) fn first_frame_presented(&self) {
-        if let Showing::AtFirstFrame { visible } = self.showing.replace(Showing::AtOnce) {
-            self.set_visible(visible);
+        if self.showing.get() == Showing::AtFirstFrame {
+            self.activate();
         }
     }
 
-    /// Shows or hides the window, as the app asks: at once, or at its view's first frame.
-    fn ask_visible(&self, visible: bool) {
-        match self.showing.get() {
-            Showing::AtFirstFrame { .. } => self.showing.set(Showing::AtFirstFrame { visible }),
-            Showing::AtOnce => self.set_visible(visible),
-        }
-    }
-
+    /// Shows or hides the window at once; a window waiting for its first frame waits no more.
     fn set_visible(&self, visible: bool) {
+        self.showing.set(Showing::AtOnce);
         if let Some(window) = self.window.upgrade() {
             window.set_visible(visible);
         }
@@ -177,8 +176,13 @@ impl HostWindow for WinitWindow {
             return;
         }
         // Size before position: a system that anchors a window at its bottom-left, as
-        // AppKit does, places the top edge from the size the window has at the time.
-        let _ = window.request_surface_size(LogicalSize::new(frame.width(), frame.height()).into());
+        // AppKit does, places the top edge from the size the window has at the time. A size
+        // applied at once, as on Wayland, may come with no `SurfaceResized`: winit answers it.
+        let size = LogicalSize::new(frame.width(), frame.height());
+        if window.request_surface_size(size.into()).is_some() {
+            self.requests
+                .send(AppRequest::Window(WindowRequest::SurfaceResized(self.id)));
+        }
         window.set_outer_position(LogicalPosition::new(frame.left, frame.top).into());
     }
 
@@ -198,16 +202,25 @@ impl HostWindow for WinitWindow {
         }
     }
 
+    /// The system's showing of a window without the focus (`WindowChrome::show`).
     fn show(&self) {
-        self.ask_visible(true);
+        self.showing.set(Showing::AtOnce);
+        if let Some(window) = self.window.upgrade() {
+            System::show(&*window);
+        }
     }
 
+    /// winit's hiding: on macOS the window is ordered out, on Windows hidden (`SW_HIDE`); Wayland
+    /// cannot hide a window, which stays as it is.
     fn hide(&self) {
-        self.ask_visible(false);
+        self.set_visible(false);
     }
 
-    /// The system's own way (`WindowChrome::activate`).
+    /// Shows the window through winit, which on macOS makes it key in front
+    /// (`makeKeyAndOrderFront`), as Flutter's `activate` restores it with `SW_RESTORE`, then
+    /// activates it the system's own way (`WindowChrome::activate`).
     fn activate(&self) {
+        self.set_visible(true);
         if let Some(window) = self.window.upgrade() {
             System::activate(&*window);
         }
@@ -234,7 +247,7 @@ impl HostWindow for WinitWindow {
         // Off screen at once, and not shown by a first frame presented meanwhile; the embedder
         // drops the window when it next turns, and the framework lets go of the view when its
         // `View` widget goes.
-        self.ask_visible(false);
+        self.set_visible(false);
         self.requests
             .send(AppRequest::Window(WindowRequest::Close(self.id)));
     }

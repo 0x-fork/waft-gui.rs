@@ -165,7 +165,6 @@ fn bring_forward(app: &mut App, view: &ViewRef, activation_token: Option<&str>) 
     let Some(window) = view.window() else {
         return;
     };
-    window.show();
     let platform = app.platform();
     let linux = platform
         .downcast_ref::<WinitPlatform>()

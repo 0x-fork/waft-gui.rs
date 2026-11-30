@@ -1,13 +1,12 @@
 //! What a window's configuration asks of AppKit beyond winit's attributes: its shadow, its keys
-//! offered to the framework before the menu bar, presence on every Space, the glass or blur behind a see-through window, and, for a window that never
-//! becomes key, the pointer's moves. And a window brought forward and a view focused, as Flutter's
+//! offered to the framework before the menu bar, presence on every Space, and the glass or blur
+//! behind a see-through window. And a window brought forward and a view focused, as Flutter's
 //! macOS embedder does each.
 
-use objc2::runtime::AnyObject;
-use objc2::{AnyThread, MainThreadMarker};
+use objc2::MainThreadMarker;
 use objc2_app_kit::{
-    NSApplication, NSGlassEffectViewStyle, NSTrackingArea, NSTrackingAreaOptions,
-    NSVisualEffectMaterial, NSVisualEffectState, NSWindowCollectionBehavior,
+    NSApplication, NSGlassEffectViewStyle, NSVisualEffectMaterial, NSVisualEffectState,
+    NSWindowCollectionBehavior,
 };
 use waft_embedder::{MacosTitleBar, TitleBarAction, WindowBackground, WindowConfig};
 use winit::event_loop::ActiveEventLoop;
@@ -37,9 +36,8 @@ impl WindowChrome for AppKit {
         attributes.with_platform_attributes(Box::new(macos))
     }
 
-    /// The window's keys going to the framework before the menu bar, pointer tracking for a window
-    /// that never activates, presence on every Space, the blur or glass behind a see-through
-    /// window, and a hidden title bar's buttons in its band.
+    /// The window's keys going to the framework before the menu bar, presence on every Space, the
+    /// blur or glass behind a see-through window, and a hidden title bar's buttons in its band.
     /// System Settings' choice (`title_bar`).
     fn title_bar_double_click_action() -> TitleBarAction {
         title_bar::double_click_action()
@@ -50,9 +48,6 @@ impl WindowChrome for AppKit {
         if let MacosTitleBar::Hidden { height } = config.macos.title_bar {
             title_bar::put_buttons_in_band(window, height);
         }
-        if !config.activating {
-            track_pointer_always(window);
-        }
         if config.all_desktops {
             join_all_spaces(window);
         }
@@ -61,6 +56,14 @@ impl WindowChrome for AppKit {
             WindowBackground::Blurred | WindowBackground::Glass
         ) {
             set_backdrop(window, Some(&backdrop_of(config.background)));
+        }
+    }
+
+    /// `orderFront`: the window comes to the front of its level without becoming key, and the
+    /// application is not activated, as Electron's `showInactive` orders a window front.
+    fn show(window: &dyn Window) {
+        if let Some(ns_window) = ns_window(window) {
+            ns_window.orderFront(None);
         }
     }
 
@@ -86,35 +89,6 @@ impl WindowChrome for AppKit {
         ns_window.makeFirstResponder(Some(&view));
         ns_window.makeKeyWindow();
     }
-}
-
-/// Has AppKit report the pointer's moves to the window's view whether or not the window is key.
-///
-/// winit tracks the mouse with a tracking rect, which reports entry and exit alone, and
-/// takes moves from `acceptsMouseMovedEvents`, which AppKit honours for the key window
-/// only. A window that never activates is never key, so without this it would hear the
-/// pointer arrive and leave but never move: no hover, and clicks at stale positions.
-/// Flutter's macOS embedder offers the same as its `always` mouse tracking mode. The
-/// view is the owner, so winit's own handlers receive what the area reports.
-fn track_pointer_always(window: &dyn Window) {
-    let Some(view) = ns_view(window) else {
-        return;
-    };
-    let owner: &AnyObject = view.as_ref();
-    // SAFETY: the options name no user info, and the view outlives the area it owns.
-    let area = unsafe {
-        NSTrackingArea::initWithRect_options_owner_userInfo(
-            NSTrackingArea::alloc(),
-            view.bounds(),
-            NSTrackingAreaOptions::MouseEnteredAndExited
-                | NSTrackingAreaOptions::MouseMoved
-                | NSTrackingAreaOptions::ActiveAlways
-                | NSTrackingAreaOptions::InVisibleRect,
-            Some(owner),
-            None,
-        )
-    };
-    view.addTrackingArea(&area);
 }
 
 /// Shows the window on every Space, a full-screen app's included, and leaves it in place when
