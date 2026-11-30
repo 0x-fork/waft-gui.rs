@@ -321,8 +321,7 @@ fn attributes_for(
         .with_window_level(level)
         // Where a window shown early is seen empty, its handle shows it with its view's first frame
         // (`host_window.rs`).
-        .with_visible(config.visible && !System::EMPTY_UNTIL_FIRST_FRAME)
-        .with_active(config.activating);
+        .with_visible(config.visible && !System::EMPTY_UNTIL_FIRST_FRAME);
     if let Some([x, y]) = config.position {
         attributes = attributes.with_position(LogicalPosition::new(x, y));
     }

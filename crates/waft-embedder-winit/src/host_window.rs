@@ -9,8 +9,8 @@
 //!
 //! The handle keeps when the window first shows. Where a window shown before its view's first frame
 //! is seen empty until then (`WindowChrome::EMPTY_UNTIL_FIRST_FRAME`, Windows), a window made
-//! `visible` is made hidden and shows with that frame, taking the focus where it takes the focus,
-//! as Flutter's Windows host shows a new window at its first frame. `show`, `hide` and `activate`
+//! `visible` is made hidden and shows with that frame, as Flutter's Windows host shows a new window
+//! at its first frame. `show`, `hide` and `activate`
 //! act at once and end the wait: an early `hide` keeps the window hidden, and `activate` shows it,
 //! as Flutter's `activate` restores a window with `SW_RESTORE`. A window made with
 //! `visible: false` stays hidden until the app shows it. There is no timeout: a view that never
@@ -104,8 +104,7 @@ impl WinitWindow {
         window
     }
 
-    /// The view's first frame was presented: a window waiting for it shows, taking the focus as
-    /// its configuration says.
+    /// The view's first frame was presented: a window waiting for it shows.
     pub(crate) fn first_frame_presented(&self) {
         if self.showing.get() == Showing::AtFirstFrame {
             self.set_visible(true);

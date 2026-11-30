@@ -48,9 +48,6 @@ pub struct WindowConfig {
     pub decorations: bool,
     pub resizable: bool,
     pub level: WindowLevel,
-    /// Whether showing or clicking the window makes it the focused one. A host may not be
-    /// able to refuse activation.
-    pub activating: bool,
     /// Whether the window is on every virtual desktop: macOS Spaces, X11 workspaces.
     pub all_desktops: bool,
     pub background: WindowBackground,
@@ -77,7 +74,6 @@ impl Default for WindowConfig {
             decorations: true,
             resizable: true,
             level: WindowLevel::Normal,
-            activating: true,
             all_desktops: false,
             background: WindowBackground::Solid,
             shadow: true,
@@ -331,7 +327,7 @@ mod tests {
     #[test]
     fn a_default_window_is_an_ordinary_visible_one() {
         let config = WindowConfig::default();
-        assert!(config.decorations && config.visible && config.activating);
+        assert!(config.decorations && config.visible);
         assert_eq!(config.level, WindowLevel::Normal);
         assert_eq!(config.background, WindowBackground::Solid);
         assert_eq!(config.macos.title_bar, MacosTitleBar::Standard);
