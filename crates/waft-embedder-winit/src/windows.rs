@@ -296,6 +296,7 @@ pub(crate) fn window_metrics(window: &dyn Window) -> ViewMetrics {
         // Flutter's desktop embedders report no system gesture insets.
         system_gesture_insets: ViewPadding::ZERO,
         screen: screen_of(window),
+        title_bar_area: None,
     }
 }
 

@@ -8,8 +8,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use waft_embedder::{
     Contact, KeyData, KeyEventDeviceType, KeyEventType, PointerDeviceKind, PointerReport,
-    ReportedChange, ScreenId, SystemMouseCursorKind, ViewConstraints, ViewFocusDirection,
-    ViewFocusEvent, ViewFocusState, ViewId, ViewMetrics, ViewPadding,
+    ReportedChange, ScreenId, SystemMouseCursorKind, TitleBarArea, ViewConstraints,
+    ViewFocusDirection, ViewFocusEvent, ViewFocusState, ViewId, ViewMetrics, ViewPadding,
 };
 
 fn through_json<T: Serialize + DeserializeOwned>(value: &T) -> T {
@@ -111,5 +111,10 @@ fn view_metrics_and_their_parts_come_back() {
         view_insets: ViewPadding::ZERO,
         system_gesture_insets: padding,
         screen: Some(ScreenId(9)),
+        title_bar_area: Some(TitleBarArea {
+            height: 106.0,
+            left_inset: 132.0,
+            right_inset: 0.0,
+        }),
     });
 }

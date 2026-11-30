@@ -11,7 +11,9 @@ use std::collections::HashSet;
 use std::fmt::{self, Debug};
 use std::rc::Rc;
 
-use waft_embedder::{Brightness, CaptionStyle, Size, View as EmbedderView, ViewPadding, ViewRef};
+use waft_embedder::{
+    Brightness, CaptionStyle, Size, TitleBarArea, View as EmbedderView, ViewPadding, ViewRef,
+};
 use waft_foundation::{App, DiagnosticPropertiesBuilder, DiagnosticsProperty, Handle};
 use waft_gestures::{DeviceGestureSettings, K_TOUCH_SLOP};
 use waft_painting::{BorderRadius, EdgeInsets, TextScaler};
@@ -132,6 +134,9 @@ pub enum MediaQueryAspect {
 
     /// Specifies the aspect corresponding to [`MediaQueryData::caption_style`].
     CaptionStyle,
+
+    /// Specifies the aspect corresponding to [`MediaQueryData::title_bar_area`].
+    TitleBarArea,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -506,6 +511,25 @@ pub struct MediaQueryData {
     ///  * [`MediaQuery::maybe_caption_style_of`], a method to find and depend on the caption
     ///    style defined for a [`BuildContext`].
     pub caption_style: Option<CaptionStyle>,
+
+    /// The strip along the top that the system's window buttons sit in, in logical pixels, for a
+    /// title bar to draw its items beside them: on an iPad window, the close, minimize and zoom
+    /// buttons at its top left.
+    ///
+    /// [`padding`](Self::padding) and [`view_padding`](Self::view_padding) already reach below the
+    /// strip, so content laid out within them is clear of the buttons; only a widget that draws
+    /// in the strip itself reads this. Removing the top padding removes it too, since what is laid
+    /// out below the top is not in the strip.
+    ///
+    /// If this [`MediaQueryData`] is created by the [`from_view`](Self::from_view) constructor,
+    /// this property is the view's title bar area, and changes as the window enters or leaves full
+    /// screen; `None` while no buttons are over the view.
+    ///
+    /// See also:
+    ///
+    ///  * [`MediaQuery::title_bar_area_of`], a method to find and depend on the title bar area
+    ///    defined for a [`BuildContext`].
+    pub title_bar_area: Option<TitleBarArea>,
 }
 
 /// Dart's `MediaQueryData.toString`, which a `MediaQuery` dump prints.
@@ -550,6 +574,7 @@ impl MediaQueryData {
             paragraph_spacing_override: None,
             display_corner_radii: None,
             caption_style: None,
+            title_bar_area: None,
         }
     }
 
@@ -637,6 +662,9 @@ impl MediaQueryData {
                 || Self::caption_style_from_platform(app),
                 |data| data.caption_style.clone(),
             ),
+            title_bar_area: metrics
+                .title_bar_area
+                .map(|area| title_bar_area_from_view(area, device_pixel_ratio)),
         }
     }
 
@@ -797,6 +825,12 @@ impl MediaQueryData {
         self
     }
 
+    /// The strip the window buttons sit in; [`MediaQueryData`] has no counterpart in Dart.
+    pub fn title_bar_area(mut self, title_bar_area: TitleBarArea) -> MediaQueryData {
+        self.title_bar_area = Some(title_bar_area);
+        self
+    }
+
     /// Dart `MediaQueryData(wordSpacingOverride:)`.
     pub fn word_spacing_override(mut self, word_spacing_override: f64) -> MediaQueryData {
         self.word_spacing_override = Some(word_spacing_override);
@@ -914,6 +948,7 @@ impl MediaQueryData {
                 remove_right.then(|| (self.view_padding.right - self.padding.right).max(0.0)),
                 remove_bottom.then(|| (self.view_padding.bottom - self.padding.bottom).max(0.0)),
             ))
+            .without_title_bar_area_if(remove_top)
     }
 
     /// Creates a copy of this media query data but with the given
@@ -996,6 +1031,16 @@ impl MediaQueryData {
                 remove_right.then_some(0.0),
                 remove_bottom.then_some(0.0),
             ))
+            .without_title_bar_area_if(remove_top)
+    }
+
+    /// This data with no title bar area when `top_removed`: a child that no longer touches the top
+    /// is not in the strip the window buttons sit in.
+    fn without_title_bar_area_if(mut self, top_removed: bool) -> MediaQueryData {
+        if top_removed {
+            self.title_bar_area = None;
+        }
+        self
     }
 }
 
@@ -1035,6 +1080,7 @@ impl PartialEq for MediaQueryData {
             && other.paragraph_spacing_override == self.paragraph_spacing_override
             && other.display_corner_radii == self.display_corner_radii
             && other.caption_style == self.caption_style
+            && other.title_bar_area == self.title_bar_area
     }
 }
 
@@ -1108,6 +1154,16 @@ fn edge_insets_from_view_padding(padding: ViewPadding, device_pixel_ratio: f64) 
         padding.right / device_pixel_ratio,
         padding.bottom / device_pixel_ratio,
     )
+}
+
+/// The view's physical title bar `area` scaled into logical pixels, as
+/// [`edge_insets_from_view_padding`] scales its padding.
+fn title_bar_area_from_view(area: TitleBarArea, device_pixel_ratio: f64) -> TitleBarArea {
+    TitleBarArea {
+        height: area.height / device_pixel_ratio,
+        left_inset: area.left_inset / device_pixel_ratio,
+        right_inset: area.right_inset / device_pixel_ratio,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2132,6 +2188,25 @@ impl MediaQuery {
         Self::maybe_of_aspect(app, context, Some(MediaQueryAspect::CaptionStyle))
             .and_then(|data| data.caption_style)
     }
+
+    /// Returns [`MediaQueryData::title_bar_area`] for the nearest [`MediaQuery`] ancestor or
+    /// panics, if no such ancestor exists.
+    ///
+    /// Use of this method will cause the given `context` to rebuild any time that the
+    /// [`MediaQueryData::title_bar_area`] property of the ancestor [`MediaQuery`] changes.
+    pub fn title_bar_area_of(app: &mut App, context: BuildContext) -> Option<TitleBarArea> {
+        Self::of_aspect(app, context, Some(MediaQueryAspect::TitleBarArea)).title_bar_area
+    }
+
+    /// Returns [`MediaQueryData::title_bar_area`] for the nearest [`MediaQuery`] ancestor or
+    /// `None`, if no such ancestor exists.
+    ///
+    /// Use of this method will cause the given `context` to rebuild any time that the
+    /// [`MediaQueryData::title_bar_area`] property of the ancestor [`MediaQuery`] changes.
+    pub fn maybe_title_bar_area_of(app: &mut App, context: BuildContext) -> Option<TitleBarArea> {
+        Self::maybe_of_aspect(app, context, Some(MediaQueryAspect::TitleBarArea))
+            .and_then(|data| data.title_bar_area)
+    }
 }
 
 impl InheritedWidget for MediaQuery {
@@ -2216,6 +2291,7 @@ impl InheritedModel for MediaQuery {
                 data.display_corner_radii != old.display_corner_radii
             }
             MediaQueryAspect::CaptionStyle => data.caption_style != old.caption_style,
+            MediaQueryAspect::TitleBarArea => data.title_bar_area != old.title_bar_area,
         })
     }
 }
@@ -2630,6 +2706,53 @@ mod tests {
             "the view padding loses the removed padding"
         );
         assert_eq!(data.remove_padding(false, false, false, false), data);
+    }
+
+    /// The strip a windowed iPad reports at 2x: 53 points tall, its buttons 66 points from the
+    /// left.
+    fn ipad_title_bar_area() -> TitleBarArea {
+        TitleBarArea {
+            height: 106.0,
+            left_inset: 132.0,
+            right_inset: 0.0,
+        }
+    }
+
+    #[test]
+    fn from_view_scales_the_title_bar_area_into_logical_pixels() {
+        let cell = AppCell::new();
+        let app = cell.borrow();
+        let view = phone_view();
+        view.set_title_bar_area(Some(ipad_title_bar_area()));
+        let data = MediaQueryData::from_view(&app, &view, None);
+        assert_eq!(
+            data.title_bar_area,
+            Some(TitleBarArea {
+                height: 53.0,
+                left_inset: 66.0,
+                right_inset: 0.0,
+            })
+        );
+    }
+
+    #[test]
+    fn removing_the_top_padding_removes_the_title_bar_area() {
+        let data = MediaQueryData::new().title_bar_area(ipad_title_bar_area());
+        assert_eq!(
+            data.remove_padding(true, false, true, true).title_bar_area,
+            Some(ipad_title_bar_area()),
+            "a child still at the top is still in the strip"
+        );
+        assert_eq!(
+            data.remove_padding(false, true, false, false)
+                .title_bar_area,
+            None
+        );
+        assert_eq!(
+            data.remove_view_padding(false, true, false, false)
+                .title_bar_area,
+            None
+        );
     }
 
     #[test]

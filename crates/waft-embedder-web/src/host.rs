@@ -193,6 +193,7 @@ fn fit_canvas(
         view_insets: ViewPadding::ZERO,
         system_gesture_insets: ViewPadding::ZERO,
         screen,
+        title_bar_area: None,
     };
     (metrics, [width as u32, height as u32])
 }

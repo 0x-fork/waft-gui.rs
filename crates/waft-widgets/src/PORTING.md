@@ -298,6 +298,10 @@ Ported against: ed2132410ee94b5a590cb7f67cee7a6ea9101a60
   Reason: platform — the caption style is a system accessibility setting, as bold text and the text scale are, and the systems that keep one tell when the user changes it.
   Affect: a widget that reads `MediaQuery::caption_style_of` is built again when the user changes their caption style, which is `None` where the platform keeps no caption settings.
 
+- Change: `MediaQueryData` carries the view's title bar area, the strip the window buttons sit in, in logical pixels, and removing the top padding or view padding removes it, where Flutter's carries none.
+  Reason: platform — the embedder reports the strip as `ViewMetrics::title_bar_area`, which dart:ui has no field for.
+  Affect: a widget that reads `MediaQuery::title_bar_area_of` can draw beside the window buttons, and gets `None` once an ancestor has removed the top padding.
+
 ## widgets/image.rs → image.dart
 
 - Change: `ImageState` keeps a failed load to itself, where Dart also hands the failure to `FlutterError.onError`.

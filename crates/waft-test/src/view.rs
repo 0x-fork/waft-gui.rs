@@ -5,8 +5,8 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use waft_embedder::{
-    GestureSettings, HostWindow, RequestId, Scene, ScreenId, Size, View, ViewConstraints, ViewHost,
-    ViewId, ViewMetrics, ViewPadding, WindowRef,
+    GestureSettings, HostWindow, RequestId, Scene, ScreenId, Size, TitleBarArea, View,
+    ViewConstraints, ViewHost, ViewId, ViewMetrics, ViewPadding, WindowRef,
 };
 
 use crate::view_host::TestViewHost;
@@ -196,6 +196,12 @@ impl TestView {
     pub fn reset_system_gesture_insets(&self) {
         let initial = self.initial_metrics.system_gesture_insets;
         self.change_metrics(|metrics| metrics.system_gesture_insets = initial);
+    }
+
+    /// The strip the window buttons sit in, in physical pixels, as a windowed iPad reports it;
+    /// Dart's `TestFlutterView` has no counterpart.
+    pub fn set_title_bar_area(&self, area: Option<TitleBarArea>) {
+        self.change_metrics(|metrics| metrics.title_bar_area = area);
     }
 
     /// Dart's `tester.view.gestureSettings = settings`.
