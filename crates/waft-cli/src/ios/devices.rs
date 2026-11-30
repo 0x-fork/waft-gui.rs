@@ -97,7 +97,9 @@ pub struct IosDevice {
     /// The hardware's UDID, which Apple registers a device and a profile lists it by.
     pub udid: String,
     pub name: String,
-    /// `devicectl`'s tunnel state: `connected`, `disconnected` until it is reached, `unavailable`.
+    /// The state as `devicectl list devices` shows it: `connected` while a tunnel is open,
+    /// `available (paired)` while none is (devicectl opens one when a command needs the device),
+    /// `unavailable` when it cannot reach the device.
     pub state: String,
 }
 
@@ -172,14 +174,33 @@ fn parse_devicectl(json: &str) -> Vec<IosDevice> {
                     .pointer("/deviceProperties/name")?
                     .as_str()?
                     .to_owned(),
-                state: device
-                    .pointer("/connectionProperties/tunnelState")
-                    .and_then(|s| s.as_str())
-                    .unwrap_or("")
-                    .to_owned(),
+                state: shown_state(device),
             })
         })
         .collect()
+}
+
+/// The device's state in the words of `devicectl list devices`'s State column. The raw tunnel state
+/// reads `disconnected` while no tunnel is open, which is most of the time for a device that is
+/// paired and reachable. The `properties.connection` keys replace the deprecated
+/// `connectionProperties`.
+fn shown_state(device: &serde_json::Value) -> String {
+    let field = |key: &str| {
+        device
+            .pointer(&format!("/properties/connection/{key}"))
+            .or_else(|| device.pointer(&format!("/connectionProperties/{key}")))
+            .and_then(|value| value.as_str())
+    };
+    let tunnel_state = field("state").or_else(|| field("tunnelState"));
+    match tunnel_state {
+        Some("connected") => "connected".to_owned(),
+        Some("connecting") => "connecting".to_owned(),
+        Some("disconnected") if field("pairingState") == Some("paired") => {
+            "available (paired)".to_owned()
+        }
+        Some("disconnected") => "available".to_owned(),
+        _ => "unavailable".to_owned(),
+    }
 }
 
 #[cfg(test)]
@@ -197,6 +218,13 @@ mod tests {
         assert_eq!(devices[0].id, "ID1");
         assert_eq!(devices[0].udid, "00008160-0001");
         assert_eq!(devices[0].state, "connected");
+    }
+
+    #[test]
+    fn a_paired_device_with_no_tunnel_open_is_available() {
+        let json = r#"{"result":{"devices":[
+            {"identifier":"ID1","hardwareProperties":{"platform":"iOS","reality":"physical","udid":"U1"},"deviceProperties":{"name":"iPad"},"connectionProperties":{"tunnelState":"disconnected","pairingState":"paired"}}]}}"#;
+        assert_eq!(parse_devicectl(json)[0].state, "available (paired)");
     }
 
     #[test]
