@@ -1,5 +1,5 @@
 //! The provisioning profiles Xcode stores, and the one that lets a bundle id of a team run on a
-//! device.
+//! device with the entitlements it asks for.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,12 +8,13 @@ use std::time::SystemTime;
 
 use plist::Value;
 
-/// What the app is signed for: its bundle id, of a team, and the device it is to run on, by its
-/// UDID, when it is built for one.
+/// What the app is signed for: its bundle id, of a team, the device it is to run on, by its UDID,
+/// when it is built for one, and the entitlements it asks for beyond those every profile grants.
 pub(super) struct Signed<'a> {
     pub(super) bundle_id: &'a str,
     pub(super) team: &'a str,
     pub(super) device: Option<&'a str>,
+    pub(super) entitlements: &'a [String],
 }
 
 pub(super) struct StoredProfile {
@@ -22,14 +23,15 @@ pub(super) struct StoredProfile {
 }
 
 /// A profile Xcode has stored that lets `signed` run: unexpired, of its team, naming its device,
-/// and naming its bundle id, or else matching it by a wildcard.
+/// granting each entitlement it asks for, and naming its bundle id, or else matching it by a
+/// wildcard.
 pub(super) fn stored_profile(signed: &Signed) -> Option<StoredProfile> {
     let mut wildcard = None;
     for path in stored_profile_paths() {
         let Some(decoded) = decode_profile(&path) else {
             continue;
         };
-        if !decoded.allows(signed.team, signed.device) {
+        if !decoded.allows(signed.team, signed.device) || !decoded.grants(signed.entitlements) {
             continue;
         }
         let stored = StoredProfile {
@@ -72,6 +74,8 @@ struct DecodedProfile {
     devices: Vec<String>,
     /// An enterprise profile's: it runs on any device.
     all_devices: bool,
+    /// The entitlements it grants, by their keys.
+    entitlements: Vec<String>,
 }
 
 impl DecodedProfile {
@@ -83,6 +87,11 @@ impl DecodedProfile {
             self.all_devices || self.devices.iter().any(|d| d.eq_ignore_ascii_case(udid))
         });
         unexpired && of_team && on_device
+    }
+
+    /// Whether it grants each of the entitlements `keys` names.
+    fn grants(&self, keys: &[String]) -> bool {
+        keys.iter().all(|key| self.entitlements.contains(key))
     }
 
     /// `Some(true)` for an exact match, `Some(false)` for a wildcard match, `None` otherwise.
@@ -133,6 +142,7 @@ fn decode_profile(path: &Path) -> Option<DecodedProfile> {
             .get("ProvisionsAllDevices")
             .and_then(Value::as_boolean)
             .unwrap_or(false),
+        entitlements: entitlements.keys().cloned().collect(),
     })
 }
 
@@ -148,7 +158,21 @@ mod tests {
             expiration: None,
             devices: vec!["00008160-0001".into()],
             all_devices: false,
+            entitlements: vec!["application-identifier".into(), "get-task-allow".into()],
         }
+    }
+
+    #[test]
+    fn a_profile_grants_only_the_entitlements_it_names() {
+        let profile = profile();
+        let increased_memory = ["com.apple.developer.kernel.increased-memory-limit".to_owned()];
+        assert!(profile.grants(&[]));
+        assert!(!profile.grants(&increased_memory));
+        let with_capability = DecodedProfile {
+            entitlements: vec![increased_memory[0].clone()],
+            ..profile
+        };
+        assert!(with_capability.grants(&increased_memory));
     }
 
     #[test]

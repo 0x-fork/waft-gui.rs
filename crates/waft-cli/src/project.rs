@@ -165,6 +165,11 @@ pub struct IosMetadata {
     /// own shape on a transparent margin, shows on iOS inside a second shape, with the
     /// transparency black.
     pub icon: Option<PathBuf>,
+    /// An `.entitlements` plist, relative to the package root: the capabilities the app asks for,
+    /// such as `com.apple.developer.kernel.increased-memory-limit`. Its keys are signed into the app
+    /// built for a device beside the CLI's own, which win where both name one, and Xcode turns each
+    /// on for the app's id as it makes the development profile.
+    pub entitlements: Option<PathBuf>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -349,6 +354,10 @@ impl Project {
         ios.icon = ios
             .icon
             .map(|icon| existing_file(&root, icon, "the iOS icon"))
+            .transpose()?;
+        ios.entitlements = ios
+            .entitlements
+            .map(|entitlements| existing_file(&root, entitlements, "the iOS entitlements"))
             .transpose()?;
         let mut android = waft.android;
         android.adaptive_icon = android
