@@ -243,8 +243,8 @@ impl HostWindow for TaskWindow {
         self.describe();
     }
 
-    /// Brings the task forward: a task is never hidden, so showing it is all of bringing it to
-    /// the front, as a desktop's shown window comes to the front.
+    /// Brings the task forward with the focus, as activating it does: a task is never hidden, and
+    /// Android has no showing of one without bringing it to the front.
     fn show(&self) {
         self.move_to_front();
     }

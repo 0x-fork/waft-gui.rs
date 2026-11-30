@@ -59,6 +59,14 @@ impl WindowChrome for AppKit {
         }
     }
 
+    /// `orderFront`: the window comes to the front of its level without becoming key, and the
+    /// application is not activated, as Electron's `showInactive` orders a window front.
+    fn show(window: &dyn Window) {
+        if let Some(ns_window) = ns_window(window) {
+            ns_window.orderFront(None);
+        }
+    }
+
     /// Flutter's `InternalFlutter_Window_Activate`: the application comes forward, and the window
     /// becomes key in front, out of the Dock where it is minimized. winit's `focus_window` makes
     /// the same calls, but not for a minimized window.

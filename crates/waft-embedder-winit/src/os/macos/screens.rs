@@ -59,7 +59,8 @@ impl WindowMotion for AppKit {
         let placed = ns_window.frame();
         ns_window.setAlphaValue(0.0);
         ns_window.setFrame_display(moved_by(placed, from), false);
-        window.set_visible(true);
+        // Shown as `HostWindow::show` shows a window, without the focus.
+        ns_window.orderFront(None);
         NSAnimationContext::beginGrouping();
         NSAnimationContext::currentContext().setDuration(duration.as_secs_f64());
         let animator = ns_window.animator();

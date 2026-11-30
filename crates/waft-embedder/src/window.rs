@@ -53,8 +53,9 @@ pub struct WindowConfig {
     pub background: WindowBackground,
     /// Whether the window casts the system's shadow.
     pub shadow: bool,
-    /// Whether the window shows: once its view's first frame is drawn, never empty before. An app
-    /// that wants it seen sooner calls [`HostWindow::show`], which acts at once.
+    /// Whether the window shows: once its view's first frame is drawn, never empty before, and
+    /// activated, as a newly opened window is. An app that wants it seen sooner calls
+    /// [`HostWindow::show`] or [`HostWindow::activate`], which act at once.
     pub visible: bool,
     /// What only macOS windows offer; other systems leave it out.
     pub macos: MacosWindowConfig,
@@ -239,19 +240,19 @@ pub trait HostWindow: 'static {
     /// A system that shows no icon for a window, as macOS and Wayland do not, drops it.
     fn set_icon(&self, icon: Option<&IconImage>);
 
-    /// Makes the window visible and brings it to the front, focused, at once, before its view's
-    /// first frame too.
+    /// Makes the window visible, where it is in the stack, without taking the focus, at once,
+    /// before its view's first frame too. A system that cannot show a window without bringing it
+    /// forward with the focus does that instead.
     fn show(&self);
 
     /// Takes the window off the screen, kept, at once. A system that cannot hide a window leaves
     /// it as it is.
     fn hide(&self);
 
-    /// Flutter `WindowController.activate`: displays the window at once in its current size and
-    /// position, a hidden one shown and a minimized one at the size and position it had before,
-    /// and gives it the input focus at the top of the window stack, as far as the system lets the
-    /// app. A system that keeps the foreground for the app the user is working with may draw the
-    /// user's attention to the window instead.
+    /// Flutter `WindowController.activate`: makes the window visible at once, a minimized one at
+    /// the size and position it had before, brings it to the front and gives it the focus, as far
+    /// as the system lets the app; where it does not, the system draws attention to the window
+    /// instead.
     fn activate(&self);
 
     /// Flutter `WindowController.isMinimized`; macOS `isMiniaturized`, Windows `IsIconic`.
