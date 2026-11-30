@@ -209,7 +209,7 @@ mod client {
 
         fn present_into_added(&self) {
             let view = self.platform.view(self.added()).expect("the added view");
-            view.present(a_square());
+            support::present_at_its_size(&*view, a_square());
         }
 
         /// The added view took its new metrics: the app says it is out of sight and asks for a

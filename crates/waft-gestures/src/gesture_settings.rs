@@ -88,7 +88,12 @@ mod tests {
             self.gesture_settings
         }
 
-        fn present(&self, _scene: std::sync::Arc<waft_embedder::Scene>) {}
+        fn present(
+            &self,
+            _scene: std::sync::Arc<waft_embedder::Scene>,
+            _size: waft_embedder::Size,
+        ) {
+        }
 
         fn host(&self) -> &dyn ViewHost {
             self

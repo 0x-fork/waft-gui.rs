@@ -23,7 +23,7 @@ use std::sync::Arc;
 use ndk::configuration::{Configuration, UiModeNight};
 use ndk::native_window::NativeWindow;
 use waft_embedder::{
-    GestureSettings, RequestId, Scene, ScreenId, SystemBars, SystemBarsBehavior,
+    GestureSettings, RequestId, Scene, ScreenId, Size, SystemBars, SystemBarsBehavior,
     SystemMouseCursorKind, SystemUiOverlayStyle, TextInputHost, View, ViewConstraints,
     ViewFocusDirection, ViewFocusState, ViewHost, ViewId, ViewMetrics, ViewPadding, WindowRef,
 };
@@ -384,7 +384,9 @@ impl View for AndroidView {
         self.gesture_settings.get()
     }
 
-    fn present(&self, scene: Arc<Scene>) {
+    /// The frame is drawn at the surface's size, whatever `size` says: the view's constraints are
+    /// tight to that size (`Geometry::metrics`), so the framework lays it out at it.
+    fn present(&self, scene: Arc<Scene>, _size: Size) {
         let unchanged = self.on_screen.get()
             && self
                 .latest

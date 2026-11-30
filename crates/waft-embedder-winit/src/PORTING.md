@@ -36,6 +36,10 @@ Embedder implementation references: Flutter's C++ engine under `flutter/engine/s
   Reason: platform — the host reports every request to quit to the framework, which decides each, such as quitting only at a second Cmd-Q.
   Affect: an app whose exit listeners never answer is not quit by pressing Cmd-Q again.
 
+- Change: a view's surface takes the size of each frame presented on it, and its host hears a new size before the frame draws, where Flutter's Windows embedder resizes the surface to the frame only for a view made sized to its content (`FlutterWindowsView::OnFrameGenerated`, `IsSizedToContent`).
+  Reason: platform — an app that adds a view gives its constraints, and loose ones are how it asks for a view sized to its content, with no `sized_to_content` flag of Flutter's to make the view with.
+  Affect: a view whose frame differs from its metrics' size shows at the frame's size, its host told; a window's view, whose constraints are tight, shows at the window's size.
+
 - Change: on macOS a panic inside a call from AppKit aborts the process once the panic hook has printed it.
   Reason: platform — a panic cannot unwind through AppKit's frames.
   Affect: such a panic ends the process rather than coming out of `run`.

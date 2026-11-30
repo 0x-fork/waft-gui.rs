@@ -6,7 +6,9 @@
 
 use std::time::Duration;
 
-use waft_embedder::{Instant, PlatformRef, RequestId, WindowConfig, WindowRef};
+use std::sync::Arc;
+
+use waft_embedder::{Instant, PlatformRef, RequestId, Scene, Size, View, WindowConfig, WindowRef};
 
 /// How long a test that steps through time waits between its steps' checks.
 pub const TICK: Duration = Duration::from_millis(16);
@@ -40,6 +42,13 @@ pub fn fail(test: &str, reason: &str) -> ! {
 pub fn pass(test: &str) -> ! {
     println!("test {test} ... ok");
     std::process::exit(0);
+}
+
+/// Presents `scene` on `view` at the view's size, as the framework presents a frame of a view
+/// whose constraints are tight.
+pub fn present_at_its_size(view: &dyn View, scene: Arc<Scene>) {
+    let [width, height] = view.metrics().physical_size;
+    view.present(scene, Size::new(width, height));
 }
 
 /// Asks for a window configured as `config`; its view arrives through `view_added`.

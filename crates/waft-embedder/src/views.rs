@@ -206,7 +206,13 @@ pub trait View: std::any::Any {
     /// [`slices`](crate::slices) makes of it the picture a host draws and the composition layers a
     /// host with a compositor places in the same native transaction; a host without one draws the
     /// picture alone.
-    fn present(&self, scene: std::sync::Arc<crate::Scene>);
+    ///
+    /// `size` is the size the view laid itself out at, in physical pixels, within its
+    /// [`physical_constraints`](ViewMetrics::physical_constraints): Flutter's
+    /// `FlutterView.render(scene, size:)`. Where the constraints are tight it is the size they
+    /// give; where they are loose it is the size of the view's content, which the host shows the
+    /// frame at and tells the view's host of ([`ViewHost::view_size_changed`]).
+    fn present(&self, scene: std::sync::Arc<crate::Scene>, size: Size);
 
     /// What the view asks of the system: its input methods, its cursor and its focus.
     fn host(&self) -> &dyn ViewHost;
@@ -219,7 +225,7 @@ pub trait View: std::any::Any {
     }
 
     /// The request this view arrived for ([`crate::Platform::request_view`],
-    /// [`crate::Platform::add_view`]); `None` for a view the platform gave the app unasked.
+    /// [`ViewEmbedder::add_view`]); `None` for a view the platform gave the app unasked.
     fn request_id(&self) -> Option<crate::RequestId> {
         None
     }
@@ -270,6 +276,20 @@ pub trait ViewHost {
     /// The system's bars over this view, the status bar and on Android the navigation bar; `None`
     /// where the system draws none over it, as over a desktop's window.
     fn system_bars(&self) -> Option<&dyn SystemBars>;
+
+    /// The view's frames are `size` physical pixels large from now on, a size other than the
+    /// view had: the size it laid itself out at within loose constraints
+    /// ([`ViewMetrics::physical_constraints`]), which is its content's. Heard with the first frame
+    /// of that size, before that frame shows, so whatever shows the view can take the size with
+    /// the picture: Flutter's Windows embedder tells a view's sizing delegate so
+    /// (`FlutterWindowsViewSizingDelegate::DidUpdateViewSize`), and Chromium a widget's delegate in
+    /// auto-resize mode (`RenderWidgetHostDelegate::ResizeDueToAutoResize`).
+    ///
+    /// The default drops it, for a host that gives its view tight constraints, whose frames are
+    /// the size it gave.
+    fn view_size_changed(&self, size: Size) {
+        let _ = size;
+    }
 }
 
 /// The bars the system draws over a view, the status bar and on Android the navigation bar, which
@@ -383,7 +403,9 @@ pub trait TextInputHost {
 pub trait ViewEmbedder {
     /// Flutter's `AddView`, for the app: asks for a view that draws into `layer`, which the app
     /// made with the platform's [`compositor`](crate::Platform::compositor), opaque or not, and
-    /// places itself, at `metrics`, asking what it asks of the system of `host`. The view arrives
+    /// places itself, at `metrics`, asking what it asks of the system of `host`. Constraints in
+    /// `metrics` that are not tight leave the view's size to its content, within them, and `host`
+    /// hears it with each frame of a new size ([`ViewHost::view_size_changed`]). The view arrives
     /// as a window's does, through `EmbedderClient::view_added`, carrying the handle's request id
     /// ([`View::request_id`]) and `initial_data` ([`View::initial_data`]), which says what it is
     /// for, as a window's does (`Platform::request_view`); it is in sight until the app says

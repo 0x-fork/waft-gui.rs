@@ -849,9 +849,9 @@ impl Platform for TestPlatform {
     }
 }
 
-/// The views the app adds on layers, made at once, and removed as their handles are dropped. The
-/// metrics, sight and input the app sends them go nowhere: a test hands the framework what a host
-/// would make of them itself.
+/// The views the app adds on layers, made at once at the metrics the app gives, and removed as
+/// their handles are dropped. The metrics, sight and input the app sends them later go nowhere: a
+/// test hands the framework what a host would make of them itself.
 impl ViewEmbedder for TestPlatform {
     fn add_view(
         &self,
@@ -861,14 +861,10 @@ impl ViewEmbedder for TestPlatform {
         initial_data: Option<String>,
     ) -> Result<EmbeddedView, ViewError> {
         let id = self.take_request_id();
-        let [width, height] = metrics.physical_size;
-        let mut view = TestView::with_pixel_ratio(width, height, metrics.device_pixel_ratio)
+        let view = TestView::with_metrics(metrics)
             .with_id(view_of_request(id))
             .with_request(id, initial_data)
             .with_host(host);
-        if let Some(screen) = metrics.screen {
-            view = view.on_screen(screen);
-        }
         self.added_views.borrow_mut().push(Rc::new(view));
         let added = AddedView {
             view: view_of_request(id),

@@ -90,7 +90,7 @@ mod client {
             let Some(window) = self.windows.first() else {
                 return;
             };
-            window.view().present(a_square());
+            support::present_at_its_size(&*window.view(), a_square());
             if win32::is_shown(window) {
                 support::fail(
                     TEST,

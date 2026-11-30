@@ -359,7 +359,8 @@ impl RenderView {
                 .logical_constraints
                 .is_satisfied_by(self.size(app))
         );
-        self.get(app).view.present(std::sync::Arc::new(scene));
+        let size = self.configuration(app).to_physical_size(self.size(app));
+        self.get(app).view.present(std::sync::Arc::new(scene), size);
         self.get_mut(app).needs_composite_frame = false;
     }
 
@@ -637,7 +638,7 @@ mod tests {
             self.metrics
         }
 
-        fn present(&self, _scene: std::sync::Arc<waft_embedder::Scene>) {
+        fn present(&self, _scene: std::sync::Arc<waft_embedder::Scene>, _size: Size) {
             self.presented.set(self.presented.get() + 1);
         }
 

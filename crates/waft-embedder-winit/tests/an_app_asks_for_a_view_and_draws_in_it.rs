@@ -125,7 +125,7 @@ mod client {
             let Some(window) = self.windows.first() else {
                 return;
             };
-            window.view().present(a_square());
+            support::present_at_its_size(&*window.view(), a_square());
             self.presented += 1;
             if self.presented < FRAMES_PRESENTED {
                 self.platform.request_frame(window.view().id());

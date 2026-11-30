@@ -168,6 +168,10 @@ name = "an_app_adds_a_view_on_a_layer_and_controls_it"
 harness = false
 
 [[test]]
+name = "an_added_view_tells_its_host_the_size_of_its_frames"
+harness = false
+
+[[test]]
 name = "a_window_stays_open_until_the_app_closes_it"
 harness = false
 

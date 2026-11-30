@@ -23,8 +23,8 @@ use objc2_ui_kit::{
     UICoordinateSpace, UIUserInterfaceStyle, UIViewController, UIWindow, UIWindowScene,
 };
 use waft_embedder::{
-    Brightness, Scene, ScreenId, SystemMouseCursorKind, TextInputHost, View, ViewFocusDirection,
-    ViewFocusState, ViewHost, ViewId, ViewMetrics, ViewPadding,
+    Brightness, Scene, ScreenId, Size, SystemMouseCursorKind, TextInputHost, View,
+    ViewFocusDirection, ViewFocusState, ViewHost, ViewId, ViewMetrics, ViewPadding,
 };
 
 use crate::gpu::Gpu;
@@ -290,7 +290,9 @@ impl View for IosView {
         self.metrics.get()
     }
 
-    fn present(&self, scene: Arc<Scene>) {
+    /// The frame is drawn at the surface's size, whatever `size` says: the view's constraints are
+    /// tight to that size (`Geometry::metrics`), so the framework lays it out at it.
+    fn present(&self, scene: Arc<Scene>, _size: Size) {
         let unchanged = self.on_screen.get()
             && self
                 .latest

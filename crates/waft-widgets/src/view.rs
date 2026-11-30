@@ -1236,8 +1236,9 @@ mod tests {
     use std::time::Duration;
     use waft_foundation::Ref;
 
-    use waft_embedder::ViewId;
+    use waft_embedder::{Size, ViewConstraints, ViewId};
     use waft_foundation::{App, AppCell, Handle};
+    use waft_rendering::{BoxConstraints, RenderView};
     use waft_scheduler::{FrameCallback, SchedulerBinding, Ticker};
     use waft_test::TestPlatform;
 
@@ -1246,7 +1247,7 @@ mod tests {
         BuildContext, GlobalKey, IntoWidget, KeyRef, State, StateData, StatefulWidget, WidgetRef,
     };
     use crate::test_harness::{binding_pump, binding_pump_view, pump_every_view};
-    use crate::testing::test_widgets;
+    use crate::testing::{find, test_widgets};
     use crate::widgets::basic::SizedBox;
     use crate::widgets::ticker_provider::{
         SingleTickerProviderStateMixin, SingleTickerProviderStateMixinData,
@@ -1288,6 +1289,67 @@ mod tests {
             assert!(!SchedulerBinding::has_scheduled_frame(&mut app));
             render_object.mark_needs_layout(&mut app);
             assert!(SchedulerBinding::has_scheduled_frame(&mut app));
+        });
+    }
+
+    /// Flutter view_test.dart: `RenderView sizes itself to child if constraints allow it
+    /// (constrained)`.
+    #[test]
+    fn a_view_given_loose_constraints_lays_out_at_its_content_size() {
+        test_widgets(|tester| {
+            let size = Size::new(30.0, 60.0);
+            let view_constraints = ViewConstraints::new(0.0, 333.0, 0.0, 666.0);
+            let box_constraints = BoxConstraints::from_view_constraints(view_constraints)
+                / tester.device_pixel_ratio();
+            tester.view().set_physical_constraints(view_constraints);
+            tester.pump_widget(SizedBox::new().width(size.width()).height(size.height()));
+
+            let render_view = tester.render_object(find::by_type::<crate::View>());
+            let app = tester.cell.borrow();
+            let render_view = render_view
+                .downcast::<RenderView>(&app)
+                .expect("a view's render object is a RenderView");
+            assert_eq!(render_view.constraints(&app), box_constraints);
+            assert_eq!(render_view.size(&app), size);
+            let child = render_view.child(&app).expect("the view has a child");
+            assert_eq!(child.constraints(&app), box_constraints);
+            assert_eq!(child.size(&app), size);
+        });
+    }
+
+    /// The size a view laid itself out at within loose constraints comes with its frame, in
+    /// physical pixels, as Flutter's `RenderView.compositeFrame` renders the scene at
+    /// `configuration.toPhysicalSize(size)`.
+    #[test]
+    fn a_view_given_loose_constraints_presents_its_frame_at_its_content_size() {
+        test_widgets(|tester| {
+            let device_pixel_ratio = tester.device_pixel_ratio();
+            tester
+                .view()
+                .set_physical_constraints(ViewConstraints::new(0.0, 333.0, 0.0, 666.0));
+            tester.pump_widget(SizedBox::new().width(30.0).height(60.0));
+
+            assert_eq!(
+                tester.view().last_frame_size(),
+                Some(Size::new(30.0, 60.0) * device_pixel_ratio)
+            );
+        });
+    }
+
+    /// Flutter view_constraints_test.dart: `Properly constraints the physical size`.
+    #[test]
+    fn a_view_given_tight_constraints_presents_its_frame_at_their_size() {
+        test_widgets(|tester| {
+            tester
+                .view()
+                .set_physical_constraints(ViewConstraints::tight(1008.0, 2198.0));
+            tester.view().set_device_pixel_ratio(1.912500023841858);
+            tester.pump_widget(SizedBox::new());
+
+            assert_eq!(
+                tester.view().last_frame_size(),
+                Some(Size::new(1008.0, 2198.0))
+            );
         });
     }
 
