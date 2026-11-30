@@ -48,14 +48,13 @@ pub struct WindowConfig {
     pub decorations: bool,
     pub resizable: bool,
     pub level: WindowLevel,
-    /// Whether showing or clicking the window makes it the focused one. A host may not be
-    /// able to refuse activation.
-    pub activating: bool,
     /// Whether the window is on every virtual desktop: macOS Spaces, X11 workspaces.
     pub all_desktops: bool,
     pub background: WindowBackground,
     /// Whether the window casts the system's shadow.
     pub shadow: bool,
+    /// Whether the window shows: once its view's first frame is drawn, never empty before. An app
+    /// that wants it seen sooner calls [`HostWindow::show`], which acts at once.
     pub visible: bool,
     /// What only macOS windows offer; other systems leave it out.
     pub macos: MacosWindowConfig,
@@ -75,7 +74,6 @@ impl Default for WindowConfig {
             decorations: true,
             resizable: true,
             level: WindowLevel::Normal,
-            activating: true,
             all_desktops: false,
             background: WindowBackground::Solid,
             shadow: true,
@@ -241,18 +239,19 @@ pub trait HostWindow: 'static {
     /// A system that shows no icon for a window, as macOS and Wayland do not, drops it.
     fn set_icon(&self, icon: Option<&IconImage>);
 
-    /// Makes the window visible and brings it to the front, focused where it takes the focus:
-    /// macOS `makeKeyAndOrderFront`, Android `AppTask.moveToFront`.
+    /// Makes the window visible and brings it to the front, focused, at once, before its view's
+    /// first frame too.
     fn show(&self);
 
-    /// Takes the window off the screen, kept; nothing on Android, whose task is never hidden.
+    /// Takes the window off the screen, kept, at once. A system that cannot hide a window leaves
+    /// it as it is.
     fn hide(&self);
 
-    /// Flutter `WindowController.activate`: requests that the window be displayed in its current
-    /// size and position. The platform may also give the window input focus and bring it to the
-    /// top of the window stack, as far as it lets the app: where it keeps the foreground for the
-    /// app the user is working with, as Windows does, the window's taskbar button flashes instead.
-    /// If the window is minimized, it returns to the size and position it had before.
+    /// Flutter `WindowController.activate`: displays the window at once in its current size and
+    /// position, a hidden one shown and a minimized one at the size and position it had before,
+    /// and gives it the input focus at the top of the window stack, as far as the system lets the
+    /// app. A system that keeps the foreground for the app the user is working with may draw the
+    /// user's attention to the window instead.
     fn activate(&self);
 
     /// Flutter `WindowController.isMinimized`; macOS `isMiniaturized`, Windows `IsIconic`.
@@ -328,7 +327,7 @@ mod tests {
     #[test]
     fn a_default_window_is_an_ordinary_visible_one() {
         let config = WindowConfig::default();
-        assert!(config.decorations && config.visible && config.activating);
+        assert!(config.decorations && config.visible);
         assert_eq!(config.level, WindowLevel::Normal);
         assert_eq!(config.background, WindowBackground::Solid);
         assert_eq!(config.macos.title_bar, MacosTitleBar::Standard);

@@ -14,9 +14,10 @@
 //! host answers each from the system's own, and never stands in for one the system lacks.
 //!
 //! Only [`NotificationPermission::request`] asks the user, with the system's own question. A post
-//! or a schedule never does, as no system's own post does (`UNUserNotificationCenter`'s `add`
-//! fails with `notificationsNotAllowed`, and Android's and the web's show nothing): without the
-//! permission it answers [`NotificationError::Denied`].
+//! or a schedule never does, and never reads the permission first: it answers
+//! [`NotificationError::Denied`] where the system refuses the post itself, and otherwise the
+//! system decides whether it shows. Whether the app may notify is the permission's question
+//! ([`NotificationPermission::state`]).
 
 use std::fmt;
 use std::future::Future;
@@ -28,9 +29,10 @@ use crate::IconImage;
 /// The system's notifications.
 pub trait Notifications {
     /// Shows `notification`, in place of the one posted under its id while that is still there.
-    /// It never asks the user: where the system does not let the app notify, because the user was
-    /// never asked or said no, it answers [`NotificationError::Denied`], as the systems' own posts
-    /// do, and the app asks first through [`Notifications::permission`].
+    /// It never asks the user and never reads the permission first: it answers
+    /// [`NotificationError::Denied`] where the system refuses the post itself, and otherwise the
+    /// system decides whether it shows. Whether the app may notify, and asking, is
+    /// [`Notifications::permission`]'s.
     fn post(&self, notification: &Notification) -> PostFuture;
 
     /// Takes away the notification posted or scheduled under `id`.

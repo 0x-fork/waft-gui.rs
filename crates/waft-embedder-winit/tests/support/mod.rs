@@ -84,6 +84,7 @@ pub fn take_opened_windows(
 #[cfg(target_os = "windows")]
 pub mod win32 {
     use waft_embedder::{RawWindowHandle, WindowRef};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
     use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
 
     /// Whether the system shows `window`: Win32's visible style, which a hidden window lacks.
@@ -94,6 +95,17 @@ pub mod win32 {
         };
         // SAFETY: the call reads a window's style, and answers false for a handle to none.
         unsafe { IsWindowVisible(handle.hwnd.get() as _) != 0 }
+    }
+
+    /// Whether `window` is the active window of the calling thread, the main thread: activated,
+    /// whether or not Windows also let it take the foreground.
+    #[expect(unsafe_code, reason = "Win32's calls are unsafe")]
+    pub fn is_active(window: &WindowRef) -> bool {
+        let Some(RawWindowHandle::Win32(handle)) = window.native_handle() else {
+            return false;
+        };
+        // SAFETY: the call reads the calling thread's active window.
+        unsafe { GetActiveWindow() as isize == handle.hwnd.get() }
     }
 }
 
