@@ -2,9 +2,10 @@
 //! request under the app's id, which a later request under the same id replaces; its buttons and
 //! reply field are a category's, which the center must hold before the request is added
 //! (`categories`); its image is an attachment and its time a calendar trigger (`request`). A post
-//! never asks the user, as the center's `add` does not: where the app is not let notify it answers
-//! `Denied` before it touches the center, which refuses such an app's request and keeps no
-//! category for it; only the permission's `request` asks (`permission`). A click comes to the
+//! never asks the user, as the center's `add` does not, and never reads the permission first: the
+//! center refuses the request of an app the user has not allowed, with `notificationsNotAllowed`,
+//! which the post answers as `Denied`; only the permission's `request` asks (`permission`). A
+//! click comes to the
 //! center's delegate, set before the launch finishes so the click that launched the app is heard
 //! too (`delegate`).
 //!
@@ -92,9 +93,9 @@ struct Center {
 }
 
 impl Center {
-    /// Adds the request that shows `notification` at `trigger`'s time, or at once, where the user
-    /// lets the app notify, once the center holds its actions' category; answers `Denied`
-    /// without asking where they do not.
+    /// Adds the request that shows `notification` at `trigger`'s time, or at once, once the center
+    /// holds its actions' category; answers `Denied` where the center refuses it as the user has
+    /// not allowed the app.
     fn add(
         &self,
         notification: &Notification,
@@ -107,18 +108,11 @@ impl Center {
         let (answer, answered) = answer(Err(NotificationError::Failed(
             "the notification center gave no answer".to_owned(),
         )));
-        let center = self.center.clone();
-        let categories = self.categories.clone();
-        let actions = notification.actions.clone();
-        permission::current(&self.center, move |permission| {
-            if permission != PermissionState::Granted {
-                return answer.give(Err(NotificationError::Denied));
-            }
-            let adding = center.clone();
-            categories.hold(&center, &actions, move || {
+        let adding = self.center.clone();
+        self.categories
+            .hold(&self.center, &notification.actions, move || {
                 add_request(&adding, &request, answer)
             });
-        });
         Box::pin(answered)
     }
 }

@@ -9,8 +9,9 @@
 //! Android 15 the system shows a reply as sending until its notification changes, and from Android
 //! 15 it keeps a replied notification, showing the reply, until the user dismisses it.
 //!
-//! A post or a schedule never asks the user: it answers `Denied` unless the permission is granted,
-//! and only the app's `request` asks (`permission`). Under
+//! A post or a schedule never asks the user and never reads the permission first: the receiver
+//! hands it to `NotificationManager`, whose `notify` shows nothing for an app the user has not
+//! allowed, and only the app's `request` asks (`permission`). Under
 //! an activity that is not Waft's, or in a package without the receiver, the app has no
 //! notifications: nothing would hear a tap.
 //!
@@ -76,31 +77,29 @@ impl AndroidNotifications {
     }
 
     /// Hands `notification` to the receiver to show now, or at `at`, in milliseconds since the
-    /// epoch, where the user lets the app notify; answers `Denied` without asking where not.
+    /// epoch; the system shows nothing where the user has not allowed the app.
     fn hand_over(&self, notification: &Notification, at: Option<i64>) -> PostFuture {
-        let handed = self.permission.allowed().and_then(|()| {
-            call_receiver(&self.application, |env, context, receiver| {
-                let bundle = bundle(env, notification)?;
-                match at {
-                    None => env.call_static_method(
-                        receiver,
-                        jni_str!("show"),
-                        jni_sig!("(Landroid/content/Context;Landroid/os/Bundle;)V"),
-                        &[JValue::Object(context), JValue::Object(&bundle)],
-                    ),
-                    Some(at) => env.call_static_method(
-                        receiver,
-                        jni_str!("schedule"),
-                        jni_sig!("(Landroid/content/Context;Landroid/os/Bundle;J)V"),
-                        &[
-                            JValue::Object(context),
-                            JValue::Object(&bundle),
-                            JValue::Long(at),
-                        ],
-                    ),
-                }
-                .map(drop)
-            })
+        let handed = call_receiver(&self.application, |env, context, receiver| {
+            let bundle = bundle(env, notification)?;
+            match at {
+                None => env.call_static_method(
+                    receiver,
+                    jni_str!("show"),
+                    jni_sig!("(Landroid/content/Context;Landroid/os/Bundle;)V"),
+                    &[JValue::Object(context), JValue::Object(&bundle)],
+                ),
+                Some(at) => env.call_static_method(
+                    receiver,
+                    jni_str!("schedule"),
+                    jni_sig!("(Landroid/content/Context;Landroid/os/Bundle;J)V"),
+                    &[
+                        JValue::Object(context),
+                        JValue::Object(&bundle),
+                        JValue::Long(at),
+                    ],
+                ),
+            }
+            .map(drop)
         });
         Box::pin(std::future::ready(handed))
     }

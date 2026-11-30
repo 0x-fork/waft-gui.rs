@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use jni::objects::{JObject, JValue};
 use jni::{Env, jni_sig, jni_str};
-use waft_embedder::{NotificationError, NotificationPermission, PermissionFuture, PermissionState};
+use waft_embedder::{NotificationPermission, PermissionFuture, PermissionState};
 
 use crate::activity::{Activity, device_api_level};
 use crate::application::Application;
@@ -67,14 +67,6 @@ impl Permission {
                 application.clear_exception();
                 None
             }
-        }
-    }
-
-    /// Whether the app may notify now, without asking.
-    pub(super) fn allowed(&self) -> Result<(), NotificationError> {
-        match self.current() {
-            PermissionState::Granted => Ok(()),
-            PermissionState::Denied | PermissionState::NotAsked => Err(NotificationError::Denied),
         }
     }
 
