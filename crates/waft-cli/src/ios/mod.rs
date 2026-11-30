@@ -221,9 +221,10 @@ fn scene_manifest() -> Value {
     Value::Dictionary(manifest)
 }
 
-/// Legacy icon files, which need no asset catalog. Returns the base names for `CFBundleIconFiles`.
+/// Legacy icon files, which need no asset catalog, made from the iOS icon where the app gives one,
+/// and from its one `icon` otherwise. Returns the base names for `CFBundleIconFiles`.
 fn write_icons(project: &Project, app: &Path) -> Result<Vec<String>> {
-    let Some(icon) = &project.icon else {
+    let Some(icon) = project.ios.icon.as_ref().or(project.icon.as_ref()) else {
         return Ok(Vec::new());
     };
     let source = icons::load(icon)?;
@@ -395,6 +396,33 @@ mod tests {
                 .get("LSSupportsOpeningDocumentsInPlace")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn the_ios_icon_is_the_apps_icon_on_ios_in_place_of_its_one_icon() {
+        let dir = std::env::temp_dir().join(format!("waft-ios-icon-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let app = dir.join("My App.app");
+        fs::create_dir_all(&app).unwrap();
+        let shaped_blue = image::Rgba([10, 132, 255, 255]);
+        let full_bleed_orange = image::Rgba([255, 149, 0, 255]);
+        let mut project = test_project();
+        project.icon = Some(dir.join("icon.png"));
+        project.ios.icon = Some(dir.join("icon-ios.png"));
+        image::RgbaImage::from_pixel(1024, 1024, shaped_blue)
+            .save(project.icon.as_ref().unwrap())
+            .unwrap();
+        image::RgbaImage::from_pixel(1024, 1024, full_bleed_orange)
+            .save(project.ios.icon.as_ref().unwrap())
+            .unwrap();
+
+        write_icons(&project, &app).unwrap();
+
+        let written = image::open(app.join("AppIcon60x60@2x.png"))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(*written.get_pixel(60, 60), full_bleed_orange);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

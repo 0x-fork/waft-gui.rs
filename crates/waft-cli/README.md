@@ -83,6 +83,7 @@ libraries = [{ package = "my-app-tools", lib = "my_plugin" }]
 [package.metadata.waft.ios]
 team = "ABCDE12345"                # narrows the signing identity when a machine has several
 minimum_version = "15.0"
+icon = "assets/icon-ios.png"       # the icon on iOS: a full-bleed square PNG, 1024 px, opaque, which iOS cuts to its shape; without it, `icon`, which iOS cuts as it is
 
 [package.metadata.waft.android]
 min_sdk = 31                       # the default and the least: Android 12, whose surface controls place composition layers
