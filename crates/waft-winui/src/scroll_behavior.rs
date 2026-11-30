@@ -1,13 +1,10 @@
 //! WinUI's scrolling: a thin overlay scroll bar in the theme's scrollbar colours, and no
-//! overscroll glow or stretch — a `ScrollViewer` stops at the edge and shows no indicator there.
-
-use std::rc::Rc;
+//! overscroll glow or stretch — a `ScrollViewer` shows no indicator at the edge.
 
 use waft_embedder::Radius;
 use waft_foundation::App;
 use waft_widgets::{
-    BuildContext, ClampingScrollPhysics, IntoWidget, RangeMaintainingScrollPhysics, RawScrollbar,
-    ScrollBehavior, ScrollPhysicsRef, ScrollableDetails, WidgetRef,
+    BuildContext, IntoWidget, RawScrollbar, ScrollBehavior, ScrollableDetails, WidgetRef,
 };
 
 use crate::theme::ThemeResources;
@@ -16,8 +13,9 @@ use crate::theme::ThemeResources;
 ///
 /// The scrollbar is [`RawScrollbar`] at the kit's two-point thickness in the theme's
 /// `ScrollBarForeground`, shown while a scroll is under way and hidden after it, as WinUI's
-/// auto-hiding bar is. The physics clamp at the edge on every system, with no glow or stretch,
-/// as a `ScrollViewer` does.
+/// auto-hiding bar is. No glow or stretch marks the edge, as none does a `ScrollViewer`'s. The
+/// physics are the platform's, as [`ScrollBehavior`]'s default gives them: bouncing on iOS and
+/// macOS, clamping elsewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FluentScrollBehavior;
 
@@ -63,11 +61,5 @@ impl ScrollBehavior for FluentScrollBehavior {
         _details: &ScrollableDetails,
     ) -> WidgetRef {
         child
-    }
-
-    fn get_scroll_physics(&self, _app: &mut App, _context: BuildContext) -> ScrollPhysicsRef {
-        Rc::new(
-            ClampingScrollPhysics::new().with_parent(Rc::new(RangeMaintainingScrollPhysics::new())),
-        )
     }
 }
