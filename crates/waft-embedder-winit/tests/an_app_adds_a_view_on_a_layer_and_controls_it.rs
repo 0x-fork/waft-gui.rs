@@ -2,8 +2,7 @@
 //! controls a view: the view arrives carrying its request's id, draws into the layer, takes the
 //! metrics the app gives it, holds its frames while the app says it is out of sight, takes a tap the
 //! app forwards, asks what it asks of the system of the host the app gave it, hears the focus change
-//! the app reports, and goes when the app removes it. The app's asking to resize or remove a
-//! window's view is refused.
+//! the app reports, and goes when the app drops its handle.
 //!
 //! Its own binary, without the test harness: AppKit's event loop runs on the main thread only. It
 //! opens a window for a moment, and needs a login session's window server.
@@ -45,8 +44,8 @@ mod client {
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
     use objc2_quartz_core::CALayer;
     use waft_embedder::{
-        Canvas, CompositionLayer, Contact, EmbedderClient, Frame, KeyData, Matrix4, Mutator,
-        Offset, Paint, Placement, PlatformRef, PointerDeviceKind, PointerReport, Rect,
+        Canvas, CompositionLayer, Contact, EmbeddedView, EmbedderClient, Frame, KeyData, Matrix4,
+        Mutator, Offset, Paint, Placement, PlatformRef, PointerDeviceKind, PointerReport, Rect,
         ReportedChange, RequestId, Scene, SceneBuilder, SystemMouseCursorKind, TextInputHost,
         ViewConstraints, ViewEmbedder, ViewFocusDirection, ViewFocusEvent, ViewFocusState,
         ViewHost, ViewId, ViewMetrics,
@@ -61,8 +60,6 @@ mod client {
     const RESIZED: [f64; 2] = [300.0, 150.0];
     /// The pixels of the added view to one of its parent layer's points.
     const SCALE: f64 = 2.0;
-    /// The size the app asks a window's view to take, which it is refused.
-    const REFUSED: [f64; 2] = [123.0, 45.0];
     /// The frames presented into the added view before its layer is looked at.
     const FRAMES_PRESENTED: u32 = 5;
     /// How long the added view is out of sight, with a frame asked for that must not come.
@@ -126,6 +123,8 @@ mod client {
         /// The added view's layer, which the app holds as long as the view draws into it.
         _layer: Arc<dyn CompositionLayer>,
         host: Rc<RecordingHost>,
+        /// The added view's handle, which the app holds as long as the view is to live.
+        embedded: Option<EmbeddedView>,
         added_request: RequestId,
         window_request: RequestId,
         added: Option<ViewId>,
@@ -139,7 +138,7 @@ mod client {
             let parent = layer_of_points(SIZE.map(|side| side / SCALE));
             let layer = place_layer_in(&platform, &parent);
             let host = Rc::new(RecordingHost::default());
-            let added_request = platform
+            let embedded = platform
                 .view_embedder()
                 .expect("the macOS host embeds views")
                 .add_view(
@@ -149,12 +148,14 @@ mod client {
                     None,
                 )
                 .expect("the macOS host adds a view on a layer of its compositor's");
+            let added_request = embedded.request_id();
             let window_request = support::request_window(&platform, support::titled(TEST));
             AddingClient {
                 platform,
                 parent,
                 _layer: layer,
                 host,
+                embedded: Some(embedded),
                 added_request,
                 window_request,
                 added: None,
@@ -170,19 +171,21 @@ mod client {
                 .expect("the macOS host embeds views")
         }
 
+        fn embedded(&self) -> &EmbeddedView {
+            self.embedded
+                .as_ref()
+                .expect("the added view is not removed")
+        }
+
         fn added(&self) -> ViewId {
             self.added.expect("the added view arrived")
         }
 
-        /// Once both views have arrived: the app asks to resize and to remove the window's view,
-        /// which is refused, and starts drawing into the added view.
+        /// Once both views have arrived: starts drawing into the added view.
         fn start_once_both_arrived(&mut self) {
-            let (Some(added), Some(window_view)) = (self.added, self.window_view) else {
+            let (Some(added), Some(_window_view)) = (self.added, self.window_view) else {
                 return;
             };
-            self.embedder()
-                .set_view_metrics(window_view, metrics(&self.platform, REFUSED));
-            self.embedder().remove_view(window_view);
             self.step = Step::Drawing;
             self.platform.request_frame(added);
         }
@@ -200,8 +203,8 @@ mod client {
                 support::fail(TEST, "the added view does not draw into its layer");
             }
             self.step = Step::Resizing;
-            self.embedder()
-                .set_view_metrics(self.added(), metrics(&self.platform, RESIZED));
+            self.embedded()
+                .set_metrics(metrics(&self.platform, RESIZED));
         }
 
         fn present_into_added(&self) {
@@ -222,7 +225,7 @@ mod client {
             self.step = Step::OutOfSight {
                 since: Instant::now(),
             };
-            self.embedder().set_view_in_sight(self.added(), false);
+            self.embedded().set_in_sight(false);
             self.platform.request_frame(self.added());
             support::wake_after_a_tick(&self.platform);
         }
@@ -233,7 +236,7 @@ mod client {
                 return;
             }
             self.step = Step::BackInSight;
-            self.embedder().set_view_in_sight(self.added(), true);
+            self.embedded().set_in_sight(true);
         }
 
         /// The held frame came as the view came into sight: the app forwards a tap to it.
@@ -266,7 +269,7 @@ mod client {
                 support::fail(TEST, &format!("the focus change arrived as {event:?}"));
             }
             self.step = Step::Removing;
-            self.embedder().remove_view(self.added());
+            self.embedded = None;
         }
 
         /// What is wrong once the added view went.
@@ -281,14 +284,6 @@ mod client {
             let focus_requests = self.host.focus_requests.borrow();
             if *focus_requests != [(ViewFocusState::Focused, ViewFocusDirection::Forward)] {
                 wrong.push("the added view's focus request did not reach the app's host");
-            }
-            let window_view = self.window_view.and_then(|id| self.platform.view(id));
-            match window_view {
-                None => wrong.push("the window's view was removed at the app's word"),
-                Some(view) if view.metrics().physical_size == REFUSED => {
-                    wrong.push("the window's view took the metrics the app gave it");
-                }
-                Some(_) => {}
             }
             wrong
         }

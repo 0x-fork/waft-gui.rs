@@ -63,8 +63,9 @@ pub(crate) enum ExitRequest {
     Answer(AppExitResponse),
 }
 
-/// What the app asks, through the platform's `ViewEmbedder`, of the views it embeds: what a window
-/// does for its own view, and what the system tells the framework of one.
+/// What the app asks of the views it embeds, through the platform's `ViewEmbedder` and each view's
+/// handle (`EmbeddedView`): what a window does for its own view, and what the system tells the
+/// framework of one.
 pub(crate) enum EmbedderRequest {
     /// Add this view the app asked for on its layer, at these metrics: Flutter's `AddView`.
     AddView(Rc<WinitView>, ViewLayer, ViewMetrics),

@@ -378,17 +378,17 @@ pub trait TextInputHost {
 }
 
 /// What the app uses to embed views of its own, as Flutter's embedder does: adding one on a layer
-/// it makes and places, giving its metrics and its being in sight, handing it input, and removing
-/// it ([`Platform::view_embedder`](crate::Platform::view_embedder)).
+/// it makes and places, which answers the view's handle ([`EmbeddedView`]), and handing any view
+/// input ([`Platform::view_embedder`](crate::Platform::view_embedder)).
 pub trait ViewEmbedder {
     /// Flutter's `AddView`, for the app: asks for a view that draws into `layer`, which the app
     /// made with the platform's [`compositor`](crate::Platform::compositor), opaque or not, and
     /// places itself, at `metrics`, asking what it asks of the system of `host`. The view arrives
-    /// as a window's does, through `EmbedderClient::view_added`, carrying the id answered here
+    /// as a window's does, through `EmbedderClient::view_added`, carrying the handle's request id
     /// ([`View::request_id`]) and `initial_data` ([`View::initial_data`]), which says what it is
-    /// for, as a window's does (`Platform::request_view`); it is in sight until the app says otherwise
-    /// ([`set_view_in_sight`](Self::set_view_in_sight)), and its frames follow the screen its
-    /// metrics name. Refused at once, with
+    /// for, as a window's does (`Platform::request_view`); it is in sight until the app says
+    /// otherwise ([`EmbeddedView::set_in_sight`]), its frames follow the screen its metrics name,
+    /// and it is removed when the handle is dropped. Refused at once, with
     /// [`ViewError::Unsupported`](crate::ViewError::Unsupported), where the host cannot draw a
     /// view into `layer`.
     fn add_view(
@@ -397,23 +397,7 @@ pub trait ViewEmbedder {
         metrics: ViewMetrics,
         host: std::rc::Rc<dyn ViewHost>,
         initial_data: Option<String>,
-    ) -> Result<crate::RequestId, crate::ViewError>;
-
-    /// Flutter's `SendWindowMetricsEvent`, for a view the app added with
-    /// [`add_view`](Self::add_view), which the framework hears of through
-    /// `EmbedderClient::view_metrics_changed`; refused for any other view, whose holder gives it
-    /// its metrics.
-    fn set_view_metrics(&self, view: ViewId, metrics: ViewMetrics);
-
-    /// Whether a view the app added is in sight, as only the app knows where it placed the view's
-    /// layer: its frames are held while it is not, as a window's are while the window is
-    /// minimized or occluded. Refused for any other view, as its metrics are.
-    fn set_view_in_sight(&self, view: ViewId, in_sight: bool);
-
-    /// Flutter's `RemoveView`, for a view the app added, refused for any other as its metrics
-    /// are: the view lets go of its layer, and the framework hears of it through
-    /// `EmbedderClient::view_removed`.
-    fn remove_view(&self, view: ViewId);
+    ) -> Result<EmbeddedView, crate::ViewError>;
 
     /// Flutter's `SendPointerEvent`, for the app: what pointing devices did over any view, a
     /// window's included, which the framework hears as it hears the host's own reports
@@ -429,4 +413,70 @@ pub trait ViewEmbedder {
     /// hears as it hears the host's own (`EmbedderClient::view_focus_changed`), so that the keys
     /// the host reports go where the framework's focus is.
     fn send_view_focus_event(&self, event: ViewFocusEvent);
+}
+
+/// A view the app added on a layer of its own ([`ViewEmbedder::add_view`]): the app gives it its
+/// metrics and says whether it is in sight, as only the app knows where it placed the layer, and
+/// the view lives as long as this handle: dropping it removes the view, as Flutter's embedder API
+/// removes one with `RemoveView` and Android's `SurfaceControlViewHost` with `release`.
+pub struct EmbeddedView {
+    request_id: crate::RequestId,
+    host: Box<dyn HostEmbeddedView>,
+}
+
+impl EmbeddedView {
+    /// The handle a host answers for a view the app added: the request the view arrives for, and
+    /// the host's side of the view, which the handle's calls reach.
+    pub fn new(request_id: crate::RequestId, host: Box<dyn HostEmbeddedView>) -> EmbeddedView {
+        EmbeddedView { request_id, host }
+    }
+
+    /// The request the view arrives for, as its [`View::request_id`], through
+    /// `EmbedderClient::view_added`.
+    pub fn request_id(&self) -> crate::RequestId {
+        self.request_id
+    }
+
+    /// Flutter's `SendWindowMetricsEvent`: the view takes `metrics`, which the framework hears of
+    /// through `EmbedderClient::view_metrics_changed`.
+    pub fn set_metrics(&self, metrics: ViewMetrics) {
+        self.host.set_metrics(metrics);
+    }
+
+    /// Whether the view is in sight, as only the app knows where it placed the view's layer: its
+    /// frames are held while it is not, as a window's are while the window is minimized or
+    /// occluded.
+    pub fn set_in_sight(&self, in_sight: bool) {
+        self.host.set_in_sight(in_sight);
+    }
+}
+
+impl Drop for EmbeddedView {
+    /// Flutter's `RemoveView`: the view lets go of its layer, and the framework hears of it
+    /// through `EmbedderClient::view_removed`.
+    fn drop(&mut self) {
+        self.host.remove();
+    }
+}
+
+impl std::fmt::Debug for EmbeddedView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EmbeddedView")
+            .field("request_id", &self.request_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The host's side of a view the app added, which its [`EmbeddedView`]'s calls reach. A host
+/// implements it for the views it embeds, as it implements [`HostWindow`](crate::HostWindow) for
+/// its windows.
+pub trait HostEmbeddedView {
+    /// The view takes `metrics` ([`EmbeddedView::set_metrics`]).
+    fn set_metrics(&self, metrics: ViewMetrics);
+
+    /// The view is in sight or not ([`EmbeddedView::set_in_sight`]).
+    fn set_in_sight(&self, in_sight: bool);
+
+    /// The view is removed, as its handle is dropped.
+    fn remove(&self);
 }

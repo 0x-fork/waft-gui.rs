@@ -12,7 +12,7 @@
 //! A window's code is a holder: it turns its window's opening, resizing, moving to another screen
 //! and closing into these calls, and its being minimized or occluded into its view's being out of
 //! sight (`main_loop/windows.rs`). The app is another, for the views it adds on layers of its own,
-//! through the platform's view embedder (`platform.rs`).
+//! through each view's handle, which reaches that view alone (`platform.rs`).
 
 use std::rc::Rc;
 
@@ -22,7 +22,6 @@ use winit::event_loop::ActiveEventLoop;
 use crate::app_requests::EmbedderRequest;
 use crate::os::ViewLayer;
 use crate::view::WinitView;
-use crate::views::Holder;
 
 use super::MainLoop;
 use super::frames::monitor_of_screen;
@@ -38,29 +37,21 @@ impl<C: EmbedderClient> MainLoop<C> {
     ) {
         match request {
             EmbedderRequest::AddView(view, layer, metrics) => {
-                self.add_view(event_loop, view, layer, metrics, Holder::App)
+                self.add_view(event_loop, view, layer, metrics)
             }
             EmbedderRequest::SetViewMetrics(view, metrics) => {
-                if self.views().app_may_change(view) {
-                    self.set_view_metrics(event_loop, view, metrics);
-                }
+                self.set_view_metrics(event_loop, view, metrics);
             }
             EmbedderRequest::SetViewInSight(view, in_sight) => {
-                if self.views().app_may_change(view) {
-                    self.set_view_in_sight(view, in_sight);
-                }
+                self.set_view_in_sight(view, in_sight)
             }
-            EmbedderRequest::RemoveView(view) => {
-                if self.views().app_may_change(view) {
-                    self.remove_view(view);
-                }
-            }
+            EmbedderRequest::RemoveView(view) => self.remove_view(view),
             EmbedderRequest::SendPointerReports(reports) => self.send_pointer_reports(reports),
             EmbedderRequest::SendViewFocusEvent(event) => self.client.view_focus_changed(event),
         }
     }
 
-    /// Flutter's `AddView`: `view`, which `holder` made, draws into `layer` at `metrics` from now
+    /// Flutter's `AddView`: `view`, which its holder made, draws into `layer` at `metrics` from now
     /// on, on a surface while the system gives the views theirs; its frames follow the screen its
     /// metrics name, and the framework hears of it.
     pub(super) fn add_view(
@@ -69,9 +60,8 @@ impl<C: EmbedderClient> MainLoop<C> {
         view: Rc<WinitView>,
         layer: ViewLayer,
         metrics: ViewMetrics,
-        holder: Holder,
     ) {
-        self.views().add(Rc::clone(&view), layer, metrics, holder);
+        self.views().add(Rc::clone(&view), layer, metrics);
         self.follow_screen(event_loop, &view);
         self.client.view_added(view.id());
     }

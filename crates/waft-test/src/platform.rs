@@ -1,19 +1,19 @@
 //! A platform a test configures and reads back.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use waft_embedder::{
     AppExit, AppLifecycleState, Brightness, Cameras, CaptionSettings, Clipboard, CompositionLayer,
-    Compositor, Dispatcher, DockMenu, FileDialogs, Files, FontSource, GpuId, Haptics,
-    HardwareBuffer, HardwareBufferAllocator, HostGpu, HttpClient, Image, ImageCodecFuture,
-    ImageDecodeError, Instant, MediaAssets, MenuBar, Notifications, Offset, Opener, Picture,
-    Platform, Players, PointerReport, PopupMenus, RequestId, Restoration, Screen, Screens,
-    SignedDuration, SystemChrome, SystemContextMenu, SystemGpu, TargetPlatform, TextServices,
-    TrayIcons, VideoFrame, VideoFrameReaders, View, ViewEmbedder, ViewError, ViewFocusEvent,
-    ViewHost, ViewId, ViewMetrics, ViewRef, WindowConfig,
+    Compositor, Dispatcher, DockMenu, EmbeddedView, FileDialogs, Files, FontSource, GpuId, Haptics,
+    HardwareBuffer, HardwareBufferAllocator, HostEmbeddedView, HostGpu, HttpClient, Image,
+    ImageCodecFuture, ImageDecodeError, Instant, MediaAssets, MenuBar, Notifications, Offset,
+    Opener, Picture, Platform, Players, PointerReport, PopupMenus, RequestId, Restoration, Screen,
+    Screens, SignedDuration, SystemChrome, SystemContextMenu, SystemGpu, TargetPlatform,
+    TextServices, TrayIcons, VideoFrame, VideoFrameReaders, View, ViewEmbedder, ViewError,
+    ViewFocusEvent, ViewHost, ViewId, ViewMetrics, ViewRef, WindowConfig,
 };
 
 use waft_embedder::image_codecs::{ImageCodecs, ImageError, ImageErrorKind, ImageFuture};
@@ -60,8 +60,9 @@ pub struct TestPlatform {
     views: RefCell<Vec<ViewRef>>,
     /// The number the next request for a view takes, a window's or one on a layer.
     next_request: Cell<u64>,
-    /// The views the app added on layers and has not removed, in the order it added them.
-    added_views: RefCell<Vec<Rc<TestView>>>,
+    /// The views the app added on layers and has not removed, in the order it added them, which
+    /// each view's handle removes its view from as it is dropped.
+    added_views: Rc<RefCell<Vec<Rc<TestView>>>>,
     /// The view of each frame asked for since the test last took them, in the order asked.
     frame_requests: RefCell<Vec<ViewId>>,
     dispatcher: Arc<TestDispatcher>,
@@ -120,7 +121,7 @@ impl TestPlatform {
             screens: TestScreens::default(),
             views: RefCell::default(),
             next_request: Cell::new(1),
-            added_views: RefCell::default(),
+            added_views: Rc::default(),
             frame_requests: RefCell::default(),
             dispatcher: Arc::new(TestDispatcher::default()),
             font_source: Rc::new(|| Box::new(TestFontSource::new())),
@@ -848,8 +849,9 @@ impl Platform for TestPlatform {
     }
 }
 
-/// The views the app adds on layers, made at once. The metrics, sight and input the app sends them
-/// go nowhere: a test hands the framework what a host would make of them itself.
+/// The views the app adds on layers, made at once, and removed as their handles are dropped. The
+/// metrics, sight and input the app sends them go nowhere: a test hands the framework what a host
+/// would make of them itself.
 impl ViewEmbedder for TestPlatform {
     fn add_view(
         &self,
@@ -857,7 +859,7 @@ impl ViewEmbedder for TestPlatform {
         metrics: ViewMetrics,
         host: Rc<dyn ViewHost>,
         initial_data: Option<String>,
-    ) -> Result<RequestId, ViewError> {
+    ) -> Result<EmbeddedView, ViewError> {
         let id = self.take_request_id();
         let [width, height] = metrics.physical_size;
         let mut view = TestView::with_pixel_ratio(width, height, metrics.device_pixel_ratio)
@@ -868,22 +870,37 @@ impl ViewEmbedder for TestPlatform {
             view = view.on_screen(screen);
         }
         self.added_views.borrow_mut().push(Rc::new(view));
-        Ok(id)
-    }
-
-    fn set_view_metrics(&self, _view: ViewId, _metrics: ViewMetrics) {}
-
-    fn set_view_in_sight(&self, _view: ViewId, _in_sight: bool) {}
-
-    fn remove_view(&self, view: ViewId) {
-        self.added_views
-            .borrow_mut()
-            .retain(|added| added.id() != view);
+        let added = AddedView {
+            view: view_of_request(id),
+            added_views: Rc::downgrade(&self.added_views),
+        };
+        Ok(EmbeddedView::new(id, Box::new(added)))
     }
 
     fn send_pointer_reports(&self, _reports: Vec<PointerReport>) {}
 
     fn send_view_focus_event(&self, _event: ViewFocusEvent) {}
+}
+
+/// The test platform's side of a view the app added: dropping its handle removes it from the
+/// platform's views.
+struct AddedView {
+    view: ViewId,
+    added_views: Weak<RefCell<Vec<Rc<TestView>>>>,
+}
+
+impl HostEmbeddedView for AddedView {
+    fn set_metrics(&self, _metrics: ViewMetrics) {}
+
+    fn set_in_sight(&self, _in_sight: bool) {}
+
+    fn remove(&self) {
+        if let Some(added_views) = self.added_views.upgrade() {
+            added_views
+                .borrow_mut()
+                .retain(|added| added.id() != self.view);
+        }
+    }
 }
 
 #[derive(Default)]
