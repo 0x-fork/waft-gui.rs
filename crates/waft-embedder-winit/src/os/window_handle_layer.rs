@@ -37,6 +37,9 @@ pub(crate) trait WindowComposition {
         None
     }
 
+    /// The view's drawing has `alpha` from now on ([`ViewLayer::set_alpha`]). Main thread.
+    fn set_alpha(&self, _alpha: valo::SurfaceAlpha) {}
+
     /// The view's drawing is about to present ([`ViewLayer::will_present`]). Main thread.
     fn will_present(&self) {}
 }
@@ -90,6 +93,10 @@ impl<C: WindowComposition> ViewLayer for WindowHandleLayer<C> {
         view: ViewId,
     ) {
         self.composition.place(placements, view);
+    }
+
+    fn set_alpha(&self, alpha: valo::SurfaceAlpha) {
+        self.composition.set_alpha(alpha);
     }
 
     fn will_present(&self) {

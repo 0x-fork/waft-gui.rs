@@ -221,6 +221,7 @@ impl Rasterizer {
     pub(crate) fn draw_into(&mut self, layer: ViewLayer, size: [u32; 2], scale: f64) {
         layer.show_background(self.clear);
         layer.set_scale(scale);
+        layer.set_alpha(self.content_alpha);
         self.layer = Some(layer);
         self.size = size;
         if let ViewSurface::Made(_) = self.surface {
@@ -364,12 +365,12 @@ impl Rasterizer {
     }
 
     /// The first scene that places a composition layer in the view makes its drawing keep its
-    /// alpha from then on, so the composition layers beneath show through the room made for them.
-    /// The window itself stays opaque, and a view that never shows one keeps an opaque drawing
-    /// the compositor need not blend. It does not switch back when the composition layers go: a
-    /// launcher's tabs come and go, and each switch reconfigures the surface. The drawing's
-    /// opacity is the surface's to set, since wgpu sets it from the surface's alpha at every
-    /// configuration, a resize's included.
+    /// alpha from then on, so the composition layers beneath show through the room made for them,
+    /// and the layer is told, for a window that says apart from its drawing whether it is opaque.
+    /// A view that never shows one keeps an opaque drawing the compositor need not blend. It does
+    /// not switch back when the composition layers go: a launcher's tabs come and go, and each
+    /// switch reconfigures the surface. The drawing's opacity is the surface's to set, since wgpu
+    /// sets it from the surface's alpha at every configuration, a resize's included.
     fn keep_alpha_once_layers_are_placed(&mut self, slices: &Slices) {
         let places_layers = slices.composition_layers().next().is_some();
         if !places_layers || self.content_alpha == valo::SurfaceAlpha::Transparent {
@@ -378,6 +379,9 @@ impl Rasterizer {
         self.content_alpha = valo::SurfaceAlpha::Transparent;
         if let ViewSurface::Made(surface) = &mut self.surface {
             surface.set_alpha(valo::SurfaceAlpha::Transparent);
+        }
+        if let Some(layer) = &self.layer {
+            layer.set_alpha(valo::SurfaceAlpha::Transparent);
         }
     }
 }

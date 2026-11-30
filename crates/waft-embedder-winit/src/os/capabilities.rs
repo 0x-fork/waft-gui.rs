@@ -398,6 +398,11 @@ pub(crate) trait ViewLayer {
     /// are not drawn and the empty ones. Main thread.
     fn show_background(&self, _color: valo::Color) {}
 
+    /// The view's drawing has `alpha` from now on, as its surfaces are made with: where the
+    /// window says apart from its drawing whether it is opaque, as a Wayland surface's opaque
+    /// region does, it says so only while the drawing is. Main thread.
+    fn set_alpha(&self, _alpha: valo::SurfaceAlpha) {}
+
     /// The view's drawing is about to present: what the system shows of its scenes' placements
     /// with that present is handed to the compositor now, where it is not by the present itself.
     /// Main thread.

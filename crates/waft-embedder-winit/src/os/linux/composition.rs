@@ -326,6 +326,12 @@ impl CompositionLayer for WaylandLayer {
 
 /// A window's share of the compositor on Wayland: the window's own surface, which the layers a
 /// scene of its view places are subsurfaces of, and the layers placed last.
+///
+/// The window's surface claims to be opaque, its opaque region (winit's `set_transparent`), only
+/// while the view's drawing is, as Chromium sets each of a window's surfaces' opaque region from
+/// whether its buffer blends (`WaylandFrameManager::ApplySurfaceConfigure`): a compositor need not
+/// draw what is beneath an opaque region, and the layers beneath show through the drawing's
+/// alpha. Under one, GNOME left earlier frames showing through the room made for them.
 pub(crate) struct LinuxComposition {
     window: Arc<dyn Window>,
     placed: Mutex<Vec<Arc<WaylandLayer>>>,
@@ -374,6 +380,11 @@ impl WindowComposition for LinuxComposition {
             }
         }
         wayland.flush();
+    }
+
+    fn set_alpha(&self, alpha: valo::SurfaceAlpha) {
+        self.window
+            .set_transparent(alpha == valo::SurfaceAlpha::Transparent);
     }
 }
 
