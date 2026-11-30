@@ -6,10 +6,16 @@ Embedder implementation references: Flutter's iOS embedding under `flutter/engin
 
 - app_delegate.rs → `FlutterAppDelegate`: the application's delegate, which makes no window once the app adopts scenes
 - scene_delegate.rs, open_requests.rs → `FlutterSceneDelegate`: each scene's connection, its moves between the foreground and the background, and the URLs it is opened for, at connection and later (`scene:openURLContexts:`)
-- view_controller.rs, metrics.rs → `FlutterViewController`'s viewport metrics: the view's bounds and its safe area as padding, in physical pixels, read again at `viewDidLayoutSubviews` and `viewSafeAreaInsetsDidChange`
+- view_controller.rs → `FlutterViewController`'s viewport metrics: the view's bounds and its safe area as padding, in physical pixels, read again at `viewDidLayoutSubviews` and `viewSafeAreaInsetsDidChange`
 - touches.rs → `FlutterViewController`'s `dispatchTouches:`: one device per touch, its address, its force and radius, a pencil a stylus
 - keys.rs → `FlutterEmbedderKeyResponder` and `KeyCodeMap.g.mm`: the physical key from the HID usage, the logical key from the special keys' names, the keys named by code or the character typed without modifiers, and the pressing records
 - display_link.rs → `VSyncClient` and `DisplayLinkManager`: a display link in the main run loop's common modes at the screen's highest rate, `CADisableMinimumFrameDurationOnPhone` set
+
+## metrics.rs, layout_regions.rs → `FlutterViewController`'s `setViewportMetricsPaddings`
+
+- Change: in an iPad window the view's padding reaches below the window's buttons, and the view reports the strip they sit in as its title bar area, both from iPadOS 26's safe area with corner adaptation, where Flutter's padding is the plain safe area, which leaves the buttons out.
+  Reason: platform — iPadOS 26 puts the window's buttons over the app's content and reports them only through the corner-adapted layout regions, as Flutter's Android engine already folds the caption bar into the top padding.
+  Affect: content inside the padding stays clear of the window's buttons, a full-screen app's padding is unchanged, and a title bar can put its items beside the buttons.
 
 ## view.rs, views.rs, host.rs → `FlutterViewController` in a `FlutterSceneDelegate`'s scene
 

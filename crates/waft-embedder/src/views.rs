@@ -75,9 +75,10 @@ impl ViewPadding {
 pub struct TitleBarArea {
     /// How far the strip reaches down from the view's top.
     pub height: f64,
-    /// How much of the strip the buttons take from its left end.
+    /// How much of the strip the system keeps from its left end: its buttons where they are on
+    /// that side, else as much as the window's rounded corner takes.
     pub left_inset: f64,
-    /// How much of the strip the buttons take from its right end.
+    /// How much of the strip the system keeps from its right end, as `left_inset` is kept.
     pub right_inset: f64,
 }
 

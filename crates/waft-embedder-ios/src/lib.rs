@@ -51,6 +51,8 @@ mod host;
 #[cfg(target_os = "ios")]
 mod keyboard_notices;
 #[cfg(target_os = "ios")]
+mod layout_regions;
+#[cfg(target_os = "ios")]
 mod open_requests;
 #[cfg(target_os = "ios")]
 mod opener;
