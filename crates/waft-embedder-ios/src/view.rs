@@ -5,8 +5,10 @@
 //! that connects again by the same session. What is one window's is kept here, by view, and nowhere
 //! for the app: the scene, its window, view controller and `UIView` while it is connected, the
 //! state UIKit says it is in, the keyboard's inset over it, its metrics and its picture
-//! (`picture.rs`). The host reaches a view through the registry (`views.rs`) by the id an event
-//! carries, and what it finds there must be that window's and no other's.
+//! (`picture.rs`), and the request it arrived for, with its initial data and the window the app
+//! manages on an iPad that has more than one (`scene_window.rs`). The host reaches a view through
+//! the registry (`views.rs`) by the id an event carries, and what it finds there must be that
+//! window's and no other's.
 
 // The trait collection's getters are marked `unsafe` for their threading; this module calls them
 // on the main thread, and writes the `unsafe` for it.
@@ -17,14 +19,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use objc2::rc::Retained;
-use objc2::{MainThreadOnly, Message};
+use objc2::{MainThreadMarker, MainThreadOnly, Message};
 use objc2_core_foundation::CGRect;
 use objc2_ui_kit::{
     UICoordinateSpace, UIUserInterfaceStyle, UIViewController, UIWindow, UIWindowScene,
 };
 use waft_embedder::{
-    Brightness, Scene, ScreenId, Size, SystemMouseCursorKind, TextInputHost, View,
-    ViewFocusDirection, ViewFocusState, ViewHost, ViewId, ViewMetrics, ViewPadding,
+    Brightness, RequestId, Scene, ScreenId, Size, SystemMouseCursorKind, TextInputHost, View,
+    ViewFocusDirection, ViewFocusState, ViewHost, ViewId, ViewMetrics, ViewPadding, WindowRef,
 };
 
 use crate::gpu::Gpu;
@@ -33,6 +35,8 @@ use crate::layout_regions::corner_adapted_safe_area;
 use crate::lifecycle::SceneState;
 use crate::metrics::Geometry;
 use crate::picture::ViewPicture;
+use crate::scene_sessions;
+use crate::scene_window::SceneWindow;
 use crate::text_input::IosTextInput;
 use crate::ui_view::WaftView;
 use crate::view_controller::WaftViewController;
@@ -40,12 +44,26 @@ use crate::view_controller::WaftViewController;
 /// The one screen an iPhone's scenes are on.
 pub(crate) const SCREEN: ScreenId = ScreenId(0);
 
+/// What a view arrived for: the request that asked for it, with its window's title, and the
+/// initial data it was asked for with; none of them for the implicit view, nor for a view the
+/// platform gave for a window the user opened.
+#[derive(Default)]
+pub(crate) struct Arrived {
+    pub(crate) request: Option<RequestId>,
+    pub(crate) title: String,
+    pub(crate) initial_data: Option<String>,
+}
+
 pub(crate) struct IosView {
     id: ViewId,
+    request: Option<RequestId>,
+    initial_data: Option<String>,
+    /// The window the app manages, on an iPad that has more than one.
+    window: Rc<SceneWindow>,
     /// The persistent identifier of the session whose scene shows the view, once one has.
     session: RefCell<Option<String>>,
-    /// The scene's window, while the scene is connected.
-    window: RefCell<Option<SceneWindow>>,
+    /// The scene and what shows the view in it, while the scene is connected.
+    connected: RefCell<Option<ConnectedScene>>,
     /// What UIKit says the scene is in; in the background until it says otherwise.
     state: Cell<SceneState>,
     /// How many points of the view's bottom the docked keyboard covers.
@@ -63,7 +81,7 @@ pub(crate) struct IosView {
 }
 
 /// A connected scene's window and what shows the view in it.
-struct SceneWindow {
+struct ConnectedScene {
     scene: Retained<UIWindowScene>,
     window: Retained<UIWindow>,
     controller: Retained<WaftViewController>,
@@ -71,13 +89,17 @@ struct SceneWindow {
 }
 
 impl IosView {
-    /// The view numbered `id`, drawing on `gpu`'s device, in no scene yet: it has no size until a
-    /// scene shows it, as Flutter's implicit view has empty metrics until its window reports them.
-    pub(crate) fn new(id: ViewId, gpu: &Gpu) -> Rc<IosView> {
-        Rc::new(IosView {
+    /// The view numbered `id`, which `arrived` for, drawing on `gpu`'s device, in no scene yet: it
+    /// has no size until a scene shows it, as Flutter's implicit view has empty metrics until its
+    /// window reports them.
+    pub(crate) fn new(id: ViewId, gpu: &Gpu, arrived: Arrived) -> Rc<IosView> {
+        Rc::new_cyclic(|view| IosView {
             id,
+            request: arrived.request,
+            initial_data: arrived.initial_data,
+            window: Rc::new(SceneWindow::new(view.clone(), arrived.title)),
             session: RefCell::new(None),
-            window: RefCell::new(None),
+            connected: RefCell::new(None),
             state: Cell::new(SceneState::Background),
             keyboard_inset: Cell::new(0.0),
             metrics: Cell::new(ViewMetrics::default()),
@@ -107,7 +129,7 @@ impl IosView {
         let window = UIWindow::initWithWindowScene(main_thread.alloc(), scene);
         window.setRootViewController(Some(&controller));
         *self.session.borrow_mut() = Some(session);
-        *self.window.borrow_mut() = Some(SceneWindow {
+        *self.connected.borrow_mut() = Some(ConnectedScene {
             scene: scene.retain(),
             window: window.clone(),
             controller,
@@ -115,16 +137,25 @@ impl IosView {
         });
         self.state.set(SceneState::Background);
         self.text_input.attach(&view);
+        self.window.shown_by(scene);
         window.makeKeyAndVisible();
         view.becomeFirstResponder();
         self.laid_out();
+    }
+
+    /// The scene that shows the view, while it is connected.
+    pub(crate) fn scene(&self) -> Option<Retained<UIWindowScene>> {
+        self.connected
+            .borrow()
+            .as_ref()
+            .map(|connected| connected.scene.clone())
     }
 
     /// The scene disconnected: its window goes, and what the picture was drawn into with it, and
     /// the view keeps its last picture, owed to the scene that connects again.
     pub(crate) fn detach(&self) {
         self.text_input.detach();
-        if let Some(gone) = self.window.borrow_mut().take() {
+        if let Some(gone) = self.connected.borrow_mut().take() {
             gone.window.setHidden(true);
         }
         self.picture.borrow_mut().drop_surface();
@@ -143,12 +174,12 @@ impl IosView {
 
     /// Whether the view is drawn: its scene connected and in the foreground.
     pub(crate) fn is_in_sight(&self) -> bool {
-        self.window.borrow().is_some() && self.state.get() != SceneState::Background
+        self.connected.borrow().is_some() && self.state.get() != SceneState::Background
     }
 
     /// Whether the view's scene is active, taking events.
     pub(crate) fn is_focused(&self) -> bool {
-        self.window.borrow().is_some() && self.state.get() == SceneState::Active
+        self.connected.borrow().is_some() && self.state.get() == SceneState::Active
     }
 
     /// Whether the view has pixels to draw.
@@ -159,13 +190,13 @@ impl IosView {
 
     /// The view controller of the view's window, while its scene is connected.
     pub(crate) fn view_controller(&self) -> Option<Retained<UIViewController>> {
-        let window = self.window.borrow();
+        let window = self.connected.borrow();
         Some(Retained::into_super(window.as_ref()?.controller.clone()))
     }
 
     /// The appearance the user chose for the view's scene, while it is connected.
     pub(crate) fn brightness(&self) -> Option<Brightness> {
-        let window = self.window.borrow();
+        let window = self.connected.borrow();
         let traits = window.as_ref()?.scene.traitCollection();
         // SAFETY: read on the main thread, which the trait collection is the scene's on.
         let style = unsafe { traits.userInterfaceStyle() };
@@ -181,7 +212,7 @@ impl IosView {
         let Some(geometry) = self.geometry() else {
             return;
         };
-        let window = self.window.borrow();
+        let window = self.connected.borrow();
         let Some(window) = window.as_ref() else {
             return;
         };
@@ -208,7 +239,7 @@ impl IosView {
 
     /// What UIKit says of the view now; nothing while its scene is disconnected.
     fn geometry(&self) -> Option<Geometry> {
-        let window = self.window.borrow();
+        let window = self.connected.borrow();
         let window = window.as_ref()?;
         let bounds = window.view.bounds();
         let safe_area = window.view.safeAreaInsets();
@@ -231,7 +262,7 @@ impl IosView {
     /// and answers whether that changed.
     pub(crate) fn follow_keyboard(&self, change: KeyboardChange) -> bool {
         let covered = {
-            let window = self.window.borrow();
+            let window = self.connected.borrow();
             let Some(window) = window.as_ref() else {
                 return false;
             };
@@ -310,6 +341,23 @@ impl View for IosView {
 
     fn host(&self) -> &dyn ViewHost {
         self
+    }
+
+    fn initial_data(&self) -> Option<String> {
+        self.initial_data.clone()
+    }
+
+    fn request_id(&self) -> Option<RequestId> {
+        self.request
+    }
+
+    /// The view's window scene, on an iPad that has more than one window of the app's; none on an
+    /// iPhone, or where the app's `Info.plist` leaves multiple windows off, where a view is in
+    /// nothing the app may manage.
+    fn window(&self) -> Option<WindowRef> {
+        let main_thread = MainThreadMarker::new()?;
+        scene_sessions::supports_multiple_scenes(main_thread)
+            .then(|| Rc::clone(&self.window) as WindowRef)
     }
 }
 

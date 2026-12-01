@@ -27,6 +27,20 @@ Embedder implementation references: Flutter's iOS embedding under `flutter/engin
   Reason: architecture — one app with many scenes, where Flutter reports each engine's own scene.
   Affect: on an iPhone, with one scene, the states are Flutter's.
 
+## view_requests.rs, scene_sessions.rs, scene_window.rs → no counterpart: Flutter's iOS embedding runs one engine per scene (flutter#187987, #192457) and asks for no scene
+
+- Change: on an iPad whose app turns on `UIApplicationSupportsMultipleScenes`, `Platform::request_view` asks UIKit for a new window scene (`requestSceneSessionActivation`) whose user activity carries the request, and the scene arrives as the requested view, as Android's document activity does; elsewhere it answers `ViewError::Unsupported`, as UIKit has one scene at a time there.
+  Reason: platform — a window of its own is a scene of its own on iPadOS, which only UIKit makes, for an activity the app hands it.
+  Affect: an iPad app's views open in windows of their own beside each other in Stage Manager and split view; an iPhone's app has its one window, and its request fails at once.
+
+- Change: each view of a scene is in a window the app manages (`View::window`) on an iPad that has more than one: its title is the scene's, closing destroys its session (`requestSceneSessionDestruction`), activating brings it forward, and the system places and sizes it.
+  Reason: platform — iPadOS's windows are the system's to place and size, as Android's tasks are.
+  Affect: a view goes, as the client hears, when the app closes its window or the user closes it in App Exposé or Stage Manager; neither asks the app first.
+
+- Change: a scene whose session keeps a window the app asked for, which iPadOS restores at a later launch, or whose user activity names a request of an earlier run, arrives as a view the platform gave, carrying the initial data it was asked for with, and a window the user opens arrives as one with none; the app shows each or closes it.
+  Reason: platform — iPadOS keeps an app's windows across launches, as Android keeps its tasks in Recents.
+  Affect: an app that numbers its views by their initial data, as the `views` example does, shows a restored window as it was.
+
 ## keyboard_inset.rs, keyboard_notices.rs → `KeyboardInsetManager.swift`
 
 - Change: the docked keyboard's inset is set to where the keyboard ends as its notice comes, where Flutter animates it along the keyboard's own animation; Slide Over's adjustment is left out.
@@ -82,5 +96,5 @@ Embedder implementation references: Flutter's iOS embedding under `flutter/engin
 - The autocorrection prompt's rect before iOS 17 (`showAutocorrectionPromptRect`). Trigger: an app supporting iOS 15 or 16 that wants the highlight drawn under the corrected word.
 - The text input delta model, and the field's accessibility. Trigger: a client that asks for deltas; VoiceOver.
 - The iPad's pointer, hover and scrolling (`hoverEvent:`, `discreteScrollEvent:`). Trigger: an iPad app used with a trackpad.
-- A scene the app asks for (`Platform::request_view`). Trigger: iPad windows, which the scene registry is shaped for.
+- A scene on an external display listed as a screen of its own: every scene is on the device's screen (`view::SCREEN`). Trigger: an iPad app shown on an external display in Stage Manager.
 - Video frames read at the display link's ticks for a reader a scene draws. Trigger: an app that draws a player's frames itself rather than its layer.

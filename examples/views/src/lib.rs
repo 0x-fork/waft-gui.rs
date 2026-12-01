@@ -1,5 +1,5 @@
 //! Views the app asks for, each in a window of its own: on Android, a task of its own, a card in
-//! Recents with the view's icon. Every view shows the same page, numbered: buttons that ask for
+//! Recents with the view's icon; on an iPad, a window scene, which `ios/Info.plist` turns on. Every view shows the same page, numbered: buttons that ask for
 //! another view, now or in five seconds (long enough to put the app in the background), that push
 //! a page, that bring the first other view forward, that minimize the view's window and that close
 //! it, and a field to type in. Back goes back within a view, and at its first screen minimizes its

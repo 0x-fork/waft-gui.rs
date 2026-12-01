@@ -33,18 +33,25 @@ const DEFAULT_MINIMUM_VERSION: &str = "15.0";
 
 /// The keys of an iOS app's `Info.plist` that are defaults, which the app's own overrides, besides
 /// every bundle's (`apple::DEFAULT_KEYS`): the devices and orientations it runs in, its launch
-/// screen, the capabilities a device needs for it, and the full frame rate of a ProMotion screen.
-/// Every other key [`info_plist`] writes is Waft's: the bundle's identity, versions and names, the
-/// scene manifest that makes Waft's host each scene's delegate, the system version the app is
-/// compiled for, the platform it is built for, and what its settings write (icons, usage
-/// descriptions, document types).
-const DEFAULT_KEYS: [&str; 5] = [
-    "UIDeviceFamily",
-    "UISupportedInterfaceOrientations",
-    "UILaunchScreen",
-    "UIRequiredDeviceCapabilities",
-    "CADisableMinimumFrameDurationOnPhone",
+/// screen, the capabilities a device needs for it, the full frame rate of a ProMotion screen, and
+/// whether the app has more than one window on an iPad, which Waft's host serves either way and
+/// which is off, as in Xcode's and Flutter's templates: an app that turns it on shows a view in
+/// each window the user opens. Every other value [`info_plist`] writes is Waft's: the bundle's
+/// identity, versions and names, the scene manifest's configuration that makes Waft's host each
+/// scene's delegate, the system version the app is compiled for, the platform it is built for, and
+/// what its settings write (icons, usage descriptions, document types).
+const DEFAULT_KEYS: [apple::KeyPath; 6] = [
+    &["UIDeviceFamily"],
+    &["UISupportedInterfaceOrientations"],
+    &["UILaunchScreen"],
+    &["UIRequiredDeviceCapabilities"],
+    &["CADisableMinimumFrameDurationOnPhone"],
+    &[SCENE_MANIFEST, SUPPORTS_MULTIPLE_SCENES],
 ];
+
+/// The scene manifest's key, and its key for whether the app has more than one window.
+const SCENE_MANIFEST: &str = "UIApplicationSceneManifest";
+const SUPPORTS_MULTIPLE_SCENES: &str = "UIApplicationSupportsMultipleScenes";
 
 pub struct App {
     pub path: PathBuf,
@@ -161,7 +168,7 @@ fn info_plist(
     put("UILaunchScreen", Value::Dictionary(Dictionary::new()));
     // UIKit's scene lifecycle, which iOS 27 requires of an app built with its SDK: each window
     // scene's delegate is Waft's host's, which the host registers before UIKit starts.
-    put("UIApplicationSceneManifest", scene_manifest());
+    put(SCENE_MANIFEST, scene_manifest());
     // A ProMotion screen's full rate for the host's display link, which an iPhone caps at 60 Hz
     // otherwise.
     put("CADisableMinimumFrameDurationOnPhone", Value::Boolean(true));
@@ -228,10 +235,7 @@ fn scene_manifest() -> Value {
         Value::Array(vec![Value::Dictionary(window)]),
     );
     let mut manifest = Dictionary::new();
-    manifest.insert(
-        "UIApplicationSupportsMultipleScenes".to_owned(),
-        Value::Boolean(false),
-    );
+    manifest.insert(SUPPORTS_MULTIPLE_SCENES.to_owned(), Value::Boolean(false));
     manifest.insert(
         "UISceneConfigurations".to_owned(),
         Value::Dictionary(configurations),
@@ -441,6 +445,74 @@ mod tests {
             .to_rgba8();
         assert_eq!(*written.get_pixel(60, 60), full_bleed_orange);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Waft's `Info.plist` for a simulator's build, with the app's own, `apps`, merged into it as
+    /// `build` merges them.
+    fn merged_with_apps(test: &str, apps: Dictionary) -> anyhow::Result<Dictionary> {
+        let dir = std::env::temp_dir().join(format!("waft-{test}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Info.plist");
+        Value::Dictionary(apps).to_file_xml(&path).unwrap();
+        let generated = info_plist(&Project::example(), Signing::Simulator, "15.0", &[]);
+        let merged = apple::merge_info_plist(
+            generated.into_dictionary().unwrap(),
+            Some(&path),
+            &[&apple::DEFAULT_KEYS[..], &DEFAULT_KEYS[..]].concat(),
+        );
+        fs::remove_dir_all(&dir).unwrap();
+        merged
+    }
+
+    /// `entries`, as a dictionary of an `Info.plist`.
+    fn dictionary(entries: Vec<(&str, Value)>) -> Dictionary {
+        entries
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect()
+    }
+
+    #[test]
+    fn the_apps_info_plist_may_give_the_app_more_than_one_window() {
+        let apps = dictionary(vec![(
+            SCENE_MANIFEST,
+            Value::Dictionary(dictionary(vec![(SUPPORTS_MULTIPLE_SCENES, true.into())])),
+        )]);
+
+        let merged = merged_with_apps("ios-multiple-windows", apps).unwrap();
+
+        let manifest = merged[SCENE_MANIFEST].as_dictionary().unwrap();
+        assert_eq!(manifest[SUPPORTS_MULTIPLE_SCENES].as_boolean(), Some(true));
+        assert!(
+            manifest.contains_key("UISceneConfigurations"),
+            "Waft's scene configurations stay"
+        );
+    }
+
+    #[test]
+    fn the_apps_info_plist_may_not_name_another_scene_delegate() {
+        let other_delegate = dictionary(vec![("UISceneDelegateClassName", "Mine".into())]);
+        let configurations = dictionary(vec![(
+            "UIWindowSceneSessionRoleApplication",
+            Value::Array(vec![Value::Dictionary(other_delegate)]),
+        )]);
+        let apps = dictionary(vec![(
+            SCENE_MANIFEST,
+            Value::Dictionary(dictionary(vec![(
+                "UISceneConfigurations",
+                Value::Dictionary(configurations),
+            )])),
+        )]);
+
+        let refusal = merged_with_apps("ios-scene-delegate", apps).unwrap_err();
+
+        assert!(
+            format!("{refusal:#}").ends_with(
+                "it sets UIApplicationSceneManifest > UISceneConfigurations > \
+                 UIWindowSceneSessionRoleApplication, which Waft writes itself"
+            ),
+            "{refusal:#}"
+        );
     }
 
     #[test]

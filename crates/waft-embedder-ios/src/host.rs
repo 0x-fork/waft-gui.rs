@@ -10,8 +10,9 @@
 //! printed it, as UIKit's frames, which every event comes through, were never built to be unwound.
 //!
 //! The host starts the client as the launch finishes, with the implicit view and no window for it
-//! (`launch`); each scene that connects gets a view, the implicit view the first, and shows it in
-//! a window of its own (`scene_connected`). The app's lifecycle state follows its scenes'
+//! (`launch`); each scene that connects gets a view and shows it in a window of its own
+//! (`scene_connected`): the implicit view the app's main window, a view the app asked for the
+//! scene its request made, and a view the platform gave any other (`view_requests.rs`). The app's lifecycle state follows its scenes'
 //! (`lifecycle.rs`), its frames the display link's ticks while a view in sight waits for one, and
 //! its wakes the main queue (`wakes.rs`).
 
@@ -26,8 +27,8 @@ use objc2_foundation::NSURL;
 use objc2_ui_kit::UIWindowScene;
 use waft_embedder::{
     AppLifecycleState, EmbedderClient, Frame, FrameVsync, KeyData, NotificationActivation,
-    PlatformRef, PointerReport, TextEditingValue, TextInputAction, View, ViewFocusDirection,
-    ViewFocusEvent, ViewFocusState, ViewId,
+    PlatformRef, PointerReport, RequestId, TextEditingValue, TextInputAction, View, ViewError,
+    ViewFocusDirection, ViewFocusEvent, ViewFocusState, ViewId,
 };
 use waft_embedder_apple::abort_on_panic;
 
@@ -36,7 +37,9 @@ use crate::gpu::Gpu;
 use crate::keyboard_inset::KeyboardChange;
 use crate::lifecycle::{SceneState, ScenesLifecycle};
 use crate::platform::IosPlatform;
-use crate::view::IosView;
+use crate::scene_sessions;
+use crate::view::{Arrived, IosView};
+use crate::view_requests::{Arrival, Carried, session_info};
 use crate::views::{IMPLICIT_VIEW, Views};
 
 /// Ticks in a row with nothing to draw and nobody waiting before the display link is paused, so an
@@ -45,12 +48,17 @@ const IDLE_TICKS: u8 = 2;
 
 /// What UIKit told the app, in the terms the host serves it in.
 pub(crate) enum HostEvent {
-    /// A scene connected to `session`, asking to open `urls`.
+    /// A scene connected to `session`, asking to open `urls`, carrying `activity`, what Waft's
+    /// user activity of its connection carries, and `kept`, what its session keeps.
     SceneConnected {
         scene: Retained<UIWindowScene>,
         session: String,
         urls: Vec<Retained<NSURL>>,
+        activity: Carried,
+        kept: Carried,
     },
+    /// UIKit made no scene for the request numbered by this id, for this reason.
+    ViewRequestFailed(RequestId, String),
     /// The scene of `session` disconnected: UIKit may connect it again later.
     SceneDisconnected { session: String },
     /// The scene of `session` is in `state` from now on.
@@ -179,7 +187,7 @@ impl<C: EmbedderClient> Host<C> {
             &gpu,
             Rc::clone(&display_link),
         ));
-        views.add(IosView::new(views.take_id(), &gpu));
+        views.add(IosView::new(views.take_id(), &gpu, Arrived::default()));
         crate::keyboard_notices::observe(main_thread);
         let client = start(Rc::clone(&platform) as PlatformRef);
         Host {
@@ -194,13 +202,28 @@ impl<C: EmbedderClient> Host<C> {
         }
     }
 
-    /// A scene connected to `session`: it shows the view that session had, the implicit view for
-    /// the first, or a view of its own, which the client hears of, in a window of its own.
-    fn scene_connected(&mut self, scene: &UIWindowScene, session: String) {
-        let view = match self.views.for_session(&session) {
+    /// A scene connected to `session`, carrying `activity` and `kept`: it shows the view that
+    /// session had, or the view it arrives for, in a window of its own. The session of every view
+    /// but the implicit view keeps its initial data, for the window iPadOS restores at a later
+    /// launch.
+    fn scene_connected(
+        &mut self,
+        scene: &UIWindowScene,
+        session: String,
+        activity: &Carried,
+        kept: &Carried,
+    ) {
+        let view = match self.views.of_session(&session) {
             Some(view) => view,
-            None => self.add_view(),
+            None => {
+                let arrival = self.platform.view_requests().arrival(activity, kept);
+                self.view_arriving(arrival)
+            }
         };
+        if view.id() != IMPLICIT_VIEW {
+            let carried = session_info(view.initial_data().as_deref());
+            scene_sessions::keep_in_session(&scene.session(), &carried);
+        }
         view.attach(scene, session.clone());
         self.scenes.set(&session, SceneState::Background);
         self.read_settings();
@@ -208,12 +231,40 @@ impl<C: EmbedderClient> Host<C> {
         self.client.window_changed(view.id());
     }
 
-    /// A view of its own for a scene that connects when every view has had one.
-    fn add_view(&mut self) -> Rc<IosView> {
-        let view = IosView::new(self.views.take_id(), &self.gpu);
+    /// The view a scene that connects as `arrival` shows: the implicit view, for the app's main
+    /// window while no scene shows it, or a view of its own, which the client hears of, the
+    /// request's or one the platform gave.
+    fn view_arriving(&mut self, arrival: Arrival) -> Rc<IosView> {
+        let arrived = match arrival {
+            Arrival::Main => match self.views.without_a_scene() {
+                Some(view) => return view,
+                None => Arrived::default(),
+            },
+            Arrival::Requested {
+                request,
+                title,
+                initial_data,
+            } => Arrived {
+                request: Some(request),
+                title,
+                initial_data,
+            },
+            Arrival::Given { initial_data } => Arrived {
+                initial_data,
+                ..Arrived::default()
+            },
+        };
+        let view = IosView::new(self.views.take_id(), &self.gpu, arrived);
         self.views.add(Rc::clone(&view));
         self.client.view_added(view.id());
         view
+    }
+
+    /// UIKit made no scene for `request`: it waits no more, and the client hears why.
+    fn view_request_failed(&mut self, request: RequestId, reason: String) {
+        self.platform.view_requests().failed(request);
+        self.client
+            .view_request_failed(request, ViewError::Failed(reason));
     }
 
     /// The scene of `session` disconnected: its view keeps its tree and its last picture for the
@@ -405,9 +456,14 @@ impl<C: EmbedderClient> Serve for Host<C> {
                 scene,
                 session,
                 urls,
+                activity,
+                kept,
             } => {
-                self.scene_connected(&scene, session);
+                self.scene_connected(&scene, session, &activity, &kept);
                 self.open(&urls);
+            }
+            HostEvent::ViewRequestFailed(request, reason) => {
+                self.view_request_failed(request, reason)
             }
             HostEvent::SceneDisconnected { session } => self.scene_disconnected(&session),
             HostEvent::SceneState { session, state } => self.scene_state(&session, state),
