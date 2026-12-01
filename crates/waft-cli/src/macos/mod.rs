@@ -186,10 +186,12 @@ fn make_app(project: &Project, profile: Profile, signing: &Signing) -> Result<Pa
     fs::create_dir_all(&resources)?;
     fs::copy(&executable, contents.join("MacOS").join(&project.bin))?;
     let icon = write_icon(project, &resources, &out)?;
-    plist::to_file_xml(
-        contents.join("Info.plist"),
-        &Value::Dictionary(info_plist(project, icon)),
+    let info = apple::merge_info_plist(
+        info_plist(project, icon),
+        project.macos.info_plist.as_deref(),
+        &[&apple::DEFAULT_KEYS[..], &DEFAULT_KEYS[..]].concat(),
     )?;
+    plist::to_file_xml(contents.join("Info.plist"), &Value::Dictionary(info))?;
     copy_resources(project, &resources)?;
     for placed in carried::put_in(&contents, &carried)? {
         apple::sign(&placed, &signing.settings(None))?;
@@ -202,18 +204,17 @@ fn make_app(project: &Project, profile: Profile, signing: &Signing) -> Result<Pa
 /// The bundle's `Info.plist`: what every Apple bundle has, and what a Mac app adds: its icon,
 /// the system it needs, its high-resolution drawing, whether it stays out of the Dock, and the
 /// kinds of file it opens.
+/// The keys of a macOS app's `Info.plist` that are defaults, which the app's own overrides, besides
+/// every bundle's (`apple::DEFAULT_KEYS`): drawing at the screen's resolution. Every other key
+/// [`info_plist`] writes is Waft's.
+const DEFAULT_KEYS: [&str; 1] = ["NSHighResolutionCapable"];
+
 fn info_plist(project: &Project, icon: Option<&str>) -> Dictionary {
     let mut info = apple::info_plist(project);
     if let Some(icon) = icon {
         info.insert("CFBundleIconFile".into(), icon.into());
     }
-    if let Some(version) = &project.macos.minimum_system_version {
-        info.insert("LSMinimumSystemVersion".into(), version.clone().into());
-    }
     info.insert("NSHighResolutionCapable".into(), true.into());
-    if project.macos.background_app {
-        info.insert("LSUIElement".into(), true.into());
-    }
     if !project.file_associations.is_empty() {
         info.extend(file_associations::apple_info_plist(
             &project.file_associations,

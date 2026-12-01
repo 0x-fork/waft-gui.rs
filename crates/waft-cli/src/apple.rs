@@ -1,11 +1,11 @@
 //! What an app bundle is on Apple's systems, macOS's and iOS's alike: the keys every bundle's
-//! `Info.plist` has, the identities the keychain holds to sign one with, and signing with
-//! `codesign`.
+//! `Info.plist` has, the app's own partial `Info.plist` merged into the one Waft writes, the
+//! identities the keychain holds to sign one with, and signing with `codesign`.
 
 use std::path::Path;
 use std::process::Command;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use plist::{Dictionary, Value};
 
 use crate::project::Project;
@@ -55,6 +55,66 @@ pub fn info_plist(project: &Project) -> Dictionary {
     info.insert("CFBundleVersion".into(), text(&project.version));
     info.extend(usage_descriptions::info_plist(&project.usage_descriptions));
     info
+}
+
+/// The keys of [`info_plist`] that are defaults, which the app's own `Info.plist` overrides: the
+/// language the bundle's own texts are in. Every other key Waft writes is Waft's.
+pub const DEFAULT_KEYS: [&str; 1] = ["CFBundleDevelopmentRegion"];
+
+/// `generated`, the `Info.plist` Waft wrote, with the app's own partial one at `apps` merged into
+/// it (`[package.metadata.waft.macos]` or `.ios` `info_plist`). A key Waft wrote is Waft's, and the
+/// app's setting it is refused, unless `defaults` names it.
+pub fn merge_info_plist(
+    generated: Dictionary,
+    apps: Option<&Path>,
+    defaults: &[&str],
+) -> Result<Dictionary> {
+    let Some(path) = apps else {
+        return Ok(generated);
+    };
+    let apps = Value::from_file(path)
+        .with_context(|| format!("reading the app's Info.plist {}", path.display()))?
+        .into_dictionary()
+        .with_context(|| {
+            format!(
+                "the app's Info.plist {} is not a dictionary",
+                path.display()
+            )
+        })?;
+    merge_into(generated, apps, defaults)
+        .with_context(|| format!("the app's Info.plist {} cannot be merged", path.display()))
+}
+
+/// `apps` merged into `generated`: a dictionary key by key, at every depth, and any other value,
+/// an array among them, replaced by the app's whole, as Tauri replaces each key the app's
+/// `Info.plist` gives. Refused where `apps` sets a key `generated` has that `defaults` does not
+/// name.
+fn merge_into(
+    mut generated: Dictionary,
+    apps: Dictionary,
+    defaults: &[&str],
+) -> Result<Dictionary> {
+    if let Some(key) = apps
+        .keys()
+        .find(|key| generated.contains_key(key) && !defaults.contains(&key.as_str()))
+    {
+        bail!("it sets {key}, which Waft writes itself");
+    }
+    merge_dictionary(&mut generated, apps);
+    Ok(generated)
+}
+
+fn merge_dictionary(into: &mut Dictionary, from: Dictionary) {
+    for (key, value) in from {
+        match (into.get_mut(&key), value) {
+            (Some(Value::Dictionary(merged)), Value::Dictionary(apps)) => {
+                merge_dictionary(merged, apps);
+            }
+            (_, value) => {
+                into.insert(key, value);
+            }
+        }
+    }
 }
 
 /// The keychain's Apple Development certificate, of `team` when a machine has several, with the
@@ -211,6 +271,83 @@ fn pem_team(pem: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dictionary(entries: Vec<(&str, Value)>) -> Dictionary {
+        entries
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect()
+    }
+
+    fn strings(values: &[&str]) -> Value {
+        Value::Array(values.iter().map(|value| Value::from(*value)).collect())
+    }
+
+    #[test]
+    fn the_apps_info_plist_adds_keys_waft_does_not_write() {
+        let generated = dictionary(vec![("CFBundleName", "My App".into())]);
+        let apps = dictionary(vec![(
+            "LSApplicationQueriesSchemes",
+            strings(&["sidestore"]),
+        )]);
+
+        let merged = merge_into(generated, apps, &[]).unwrap();
+
+        assert_eq!(merged["CFBundleName"].as_string(), Some("My App"));
+        assert_eq!(
+            merged["LSApplicationQueriesSchemes"],
+            strings(&["sidestore"])
+        );
+    }
+
+    #[test]
+    fn a_default_dictionary_merges_key_by_key_with_the_apps() {
+        let generated = dictionary(vec![(
+            "UILaunchScreen",
+            Value::Dictionary(dictionary(vec![("UIImageName", "Launch".into())])),
+        )]);
+        let apps = dictionary(vec![(
+            "UILaunchScreen",
+            Value::Dictionary(dictionary(vec![("UIColorName", "Background".into())])),
+        )]);
+
+        let merged = merge_into(generated, apps, &["UILaunchScreen"]).unwrap();
+
+        let launch_screen = merged["UILaunchScreen"].as_dictionary().unwrap();
+        assert_eq!(launch_screen["UIImageName"].as_string(), Some("Launch"));
+        assert_eq!(launch_screen["UIColorName"].as_string(), Some("Background"));
+    }
+
+    #[test]
+    fn a_default_array_is_overridden_whole_by_the_apps_as_tauri_does() {
+        let generated = dictionary(vec![(
+            "UIDeviceFamily",
+            Value::Array(vec![1.into(), 2.into()]),
+        )]);
+        let apps = dictionary(vec![("UIDeviceFamily", Value::Array(vec![2.into()]))]);
+
+        let merged = merge_into(generated, apps, &["UIDeviceFamily"]).unwrap();
+
+        assert_eq!(merged["UIDeviceFamily"], Value::Array(vec![2.into()]));
+    }
+
+    #[test]
+    fn a_key_waft_writes_that_is_no_default_is_refused_in_the_apps_info_plist() {
+        let generated = dictionary(vec![
+            ("CFBundleDevelopmentRegion", "en".into()),
+            ("CFBundleIdentifier", "com.example.app".into()),
+        ]);
+        let apps = dictionary(vec![("CFBundleIdentifier", "com.example.other".into())]);
+
+        let refusal = merge_into(generated, apps, &DEFAULT_KEYS)
+            .unwrap_err()
+            .to_string();
+
+        assert_eq!(
+            refusal,
+            "it sets CFBundleIdentifier, which Waft writes itself"
+        );
+    }
 
     #[test]
     fn identity_line_yields_hash_and_name() {

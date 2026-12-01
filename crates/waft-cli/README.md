@@ -73,14 +73,14 @@ camera = "Takes the photo on your badge."
 microphone = "Records sound with your videos."
 
 [package.metadata.waft.macos]
-minimum_system_version = "11.0"
-background_app = true              # LSUIElement: no Dock tile or menu bar
+info_plist = "macos/Info.plist"    # the app's own partial Info.plist, merged into Waft's; see Your platform files
 team = "ABCDE12345"                # narrows the signing identity when a machine has several
 entitlements = "macos/app.entitlements"  # signed into the bundle: what the hardened runtime otherwise denies
 helpers = [{ package = "my-app-tools", bin = "my-helper" }]  # other targets of the workspace the bundle carries, built with the app
 libraries = [{ package = "my-app-tools", lib = "my_plugin" }]
 
 [package.metadata.waft.ios]
+info_plist = "ios/Info.plist"      # the app's own partial Info.plist, merged into Waft's; see Your platform files
 team = "ABCDE12345"                # narrows the signing identity when a machine has several
 minimum_version = "15.0"
 icon = "assets/icon-ios.png"       # the icon on iOS: a full-bleed square PNG, 1024 px, opaque, which iOS cuts to its shape; without it, `icon`, which iOS cuts as it is
@@ -90,7 +90,7 @@ entitlements = "ios/app.entitlements"  # the capabilities the app asks for, sign
 min_sdk = 31                       # the default and the least: Android 12, whose surface controls place composition layers
 target_sdk = 34                    # the default; 35 and up, which Android lays out edge to edge, lay a Waft app out the same
 version_code = 100                 # defaults to one derived from the version: 1.2.3 is 10203
-permissions = ["android.permission.INTERNET"]  # what the app asks for besides Waft's own; a socket needs INTERNET
+manifest = "android/AndroidManifest.xml"  # the app's own partial manifest, merged into Waft's; see Your platform files
 adaptive_icon = { foreground = "assets/icon-foreground.png", background = "#ffffff" }  # the launcher icon on API 26 and up, two 108 dp layers the launcher cuts to its shape; background is #rrggbb or a PNG; without it, `icon` is shrunk into the shape
 dependencies = ["android/some-library-1.0.aar", "android/kotlin-stdlib-2.2.10.jar"]  # Android libraries merged into the package, as Gradle merges a module's; see Android libraries
 
@@ -125,6 +125,13 @@ On Linux the identifier is how the desktop knows the app's windows: `#[waft::mai
 On Windows the identifier is the app's AppUserModelID, by which the taskbar groups and pins its windows and the notification platform knows it: `#[waft::main]` gives it to the process (`WindowsSettings::app_user_model_id`), and the MSI's and the NSIS installer's shortcuts carry it. An entry written by hand gives it with `DefaultEmbedder::windows`.
 
 Version comes from `[package]`. A project-root `index.html` replaces the generated web page; keep a `<canvas id="waft">` and import `./app.js`.
+
+### Your platform files
+
+What an app tells a system that Waft does not write for it goes in the app's own partial platform files, merged into the ones Waft writes, as Tauri merges an app's `Info.plist` and Android's Gradle merges an app's manifest; Waft has no setting for each key. Each value Waft writes is one of two kinds: Waft's, which the app's file may not set, refused naming it, or a default, which the app's file overrides. Keys Waft does not write are the app's.
+
+- `Info.plist`, macOS's and iOS's (`info_plist` under `macos` and `ios`): a dictionary merged into Waft's key by key, at every depth, and any other value, an array among them, replaced whole by the app's, as Tauri replaces each key the app's `Info.plist` gives. Its defaults: `CFBundleDevelopmentRegion`; on macOS `NSHighResolutionCapable`; on iOS `UIDeviceFamily`, `UISupportedInterfaceOrientations`, `UILaunchScreen`, `UIRequiredDeviceCapabilities` and `CADisableMinimumFrameDurationOnPhone`. Every other key Waft writes is Waft's: the bundle's identity, versions and names, what its settings write (the icon, usage descriptions, document types), and on iOS the scene manifest (Waft's host is each scene's delegate), `MinimumOSVersion` (set `minimum_version`) and the platform keys. For example `LSMinimumSystemVersion`, `LSUIElement` (no Dock tile or menu bar), `CFBundleURLTypes` and `LSApplicationQueriesSchemes` are the app's.
+- `AndroidManifest.xml` (`manifest` under `android`): merged into Waft's before any library's, by the rules a library's is (see Android libraries), as Gradle merges an app module's main manifest ("Manage manifest files" on developer.android.com: `<uses-permission>` and `<activity>` matched by `android:name`, `<application>` being one, an `<intent-filter>` never matched but added). Its one default is `android:appCategory` on `<application>`, `productivity` otherwise; every other attribute Waft writes is Waft's, the package, the versions and the `<uses-sdk>` levels among them (set `min_sdk`, `target_sdk` and `version_code`). An element's `android:name` names it rather than setting a value: Waft's activity is `rs.waft.WaftActivity`, so an `<activity android:name="rs.waft.WaftActivity">` adds its intent filters and attributes beside Waft's. An element the merger does not merge and a `tools:` marker are refused. For example `<uses-permission android:name="android.permission.INTERNET"/>`, which a socket needs, and `<queries>` are the app's.
 
 ### File associations
 

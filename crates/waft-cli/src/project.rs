@@ -105,12 +105,15 @@ pub struct UsageDescriptions {
     pub microphone: Option<String>,
 }
 
+/// `[package.metadata.waft.macos]`. A key it does not name is refused, so a setting that moved
+/// to the app's own `Info.plist` is not dropped unnoticed.
 #[derive(Debug, Default, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct MacosMetadata {
-    pub minimum_system_version: Option<String>,
-    /// `LSUIElement`: no Dock tile and no menu bar, for agents that live in a panel.
-    pub background_app: bool,
+    /// The app's own partial `Info.plist`, relative to the package root, merged into the one Waft
+    /// writes (`apple::merge_info_plist`): what the app tells macOS that Waft does not, such as
+    /// `LSMinimumSystemVersion` or `LSUIElement`.
+    pub info_plist: Option<PathBuf>,
     /// Apple team id. Narrows the signing identity when a machine has several.
     pub team: Option<String>,
     /// An `.entitlements` plist, relative to the package root, that the bundle is signed with:
@@ -153,13 +156,18 @@ pub struct WindowsMetadata {
     pub timestamp_url: Option<String>,
 }
 
+/// `[package.metadata.waft.ios]`. A key it does not name is refused, as macOS's.
 #[derive(Debug, Default, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct IosMetadata {
     /// Apple team id. Narrows the signing identity and profile search when a machine has several.
     pub team: Option<String>,
-    /// `MinimumOSVersion`. Defaults to 15.0.
+    /// `MinimumOSVersion`, and the system version the app is compiled for. Defaults to 15.0.
     pub minimum_version: Option<String>,
+    /// The app's own partial `Info.plist`, relative to the package root, merged into the one Waft
+    /// writes (`apple::merge_info_plist`): what the app tells iOS that Waft does not, such as the
+    /// URL schemes it opens (`CFBundleURLTypes`) or asks about (`LSApplicationQueriesSchemes`).
+    pub info_plist: Option<PathBuf>,
     /// The app's icon on iOS, in place of the app's `icon`: a full-bleed square PNG, 1024 px,
     /// opaque, which iOS cuts to its own rounded shape. An `icon` drawn as macOS draws one, its
     /// own shape on a transparent margin, shows on iOS inside a second shape, with the
@@ -172,8 +180,9 @@ pub struct IosMetadata {
     pub entitlements: Option<PathBuf>,
 }
 
+/// `[package.metadata.waft.android]`. A key it does not name is refused, as macOS's.
 #[derive(Debug, Default, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AndroidMetadata {
     /// `minSdkVersion`. Defaults to 31, Android 12, the least Waft's Android host runs on, and
     /// refused below it.
@@ -184,14 +193,11 @@ pub struct AndroidMetadata {
     pub target_sdk: Option<u32>,
     /// `versionCode`. Defaults to one derived from the package version.
     pub version_code: Option<u32>,
-    /// `android:appCategory`: `accessibility`, `audio`, `game`, `image`, `maps`, `news`,
-    /// `productivity`, `social` or `video`. Defaults to `productivity`.
-    pub category: Option<String>,
-    /// The permissions the app asks for besides those Waft's own classes need, each by its full
-    /// name, `android.permission.INTERNET`: one `<uses-permission>` each. Android refuses what a
-    /// manifest does not name, so an app that opens a socket without `INTERNET` gets "operation
-    /// not permitted".
-    pub permissions: Vec<String>,
+    /// The app's own partial `AndroidManifest.xml`, relative to the package root, merged into the
+    /// one Waft writes as Gradle merges an app's main manifest (`manifest_merger.rs`): the
+    /// permissions the app asks for, the apps it asks about (`<queries>`), its application's
+    /// attributes, and the intent filters of Waft's activity, `rs.waft.WaftActivity`.
+    pub manifest: Option<PathBuf>,
     /// The launcher icon as Android draws it since API 26, `<adaptive-icon>`: two layers the
     /// launcher cuts to its own shape. Without it, the app's one `icon` is the launcher icon, which
     /// a launcher shrinks into its shape.
@@ -312,8 +318,11 @@ impl Project {
                 .context("no root package here; pass `-p <package>` from the workspace root")?,
         };
         let waft: Metadata = match package.metadata.get("waft") {
-            Some(value) => serde_json::from_value(value.clone())
-                .context("[package.metadata.waft] in Cargo.toml has an unexpected shape")?,
+            Some(value) => serde_json::from_value(value.clone()).context(
+                "[package.metadata.waft] in Cargo.toml has an unexpected shape; what a setting \
+                     only wrote into Info.plist or AndroidManifest.xml now goes in the app's own \
+                     (`info_plist`, `manifest`)",
+            )?,
             None => Metadata::default(),
         };
         let bin = package
@@ -350,6 +359,10 @@ impl Project {
             .entitlements
             .map(|entitlements| existing_file(&root, entitlements, "entitlements"))
             .transpose()?;
+        macos.info_plist = macos
+            .info_plist
+            .map(|info| existing_file(&root, info, "the macOS Info.plist"))
+            .transpose()?;
         let mut ios = waft.ios;
         ios.icon = ios
             .icon
@@ -359,10 +372,18 @@ impl Project {
             .entitlements
             .map(|entitlements| existing_file(&root, entitlements, "the iOS entitlements"))
             .transpose()?;
+        ios.info_plist = ios
+            .info_plist
+            .map(|info| existing_file(&root, info, "the iOS Info.plist"))
+            .transpose()?;
         let mut android = waft.android;
         android.adaptive_icon = android
             .adaptive_icon
             .map(|icon| icon.under(&root))
+            .transpose()?;
+        android.manifest = android
+            .manifest
+            .map(|manifest| existing_file(&root, manifest, "the Android manifest"))
             .transpose()?;
         android.dependencies = android
             .dependencies

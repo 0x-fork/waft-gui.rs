@@ -31,6 +31,21 @@ use crate::tools;
 
 const DEFAULT_MINIMUM_VERSION: &str = "15.0";
 
+/// The keys of an iOS app's `Info.plist` that are defaults, which the app's own overrides, besides
+/// every bundle's (`apple::DEFAULT_KEYS`): the devices and orientations it runs in, its launch
+/// screen, the capabilities a device needs for it, and the full frame rate of a ProMotion screen.
+/// Every other key [`info_plist`] writes is Waft's: the bundle's identity, versions and names, the
+/// scene manifest that makes Waft's host each scene's delegate, the system version the app is
+/// compiled for, the platform it is built for, and what its settings write (icons, usage
+/// descriptions, document types).
+const DEFAULT_KEYS: [&str; 5] = [
+    "UIDeviceFamily",
+    "UISupportedInterfaceOrientations",
+    "UILaunchScreen",
+    "UIRequiredDeviceCapabilities",
+    "CADisableMinimumFrameDurationOnPhone",
+];
+
 pub struct App {
     pub path: PathBuf,
     pub bundle_id: String,
@@ -89,10 +104,13 @@ fn build(project: &Project, profile: Profile, signing: Signing) -> Result<App> {
     fs::create_dir_all(&app)?;
     fs::copy(&executable, app.join(&project.bin))?;
     let icon_names = write_icons(project, &app)?;
-    plist::to_file_xml(
-        app.join("Info.plist"),
-        &info_plist(project, signing, &minimum_version, &icon_names),
+    let generated = info_plist(project, signing, &minimum_version, &icon_names);
+    let info = apple::merge_info_plist(
+        generated.into_dictionary().unwrap_or_default(),
+        project.ios.info_plist.as_deref(),
+        &[&apple::DEFAULT_KEYS[..], &DEFAULT_KEYS[..]].concat(),
     )?;
+    plist::to_file_xml(app.join("Info.plist"), &Value::Dictionary(info))?;
     for (source, relative) in project.resource_files()? {
         let dest = app.join(relative);
         if let Some(parent) = dest.parent() {

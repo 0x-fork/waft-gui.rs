@@ -6,6 +6,8 @@ use anyhow::Result;
 
 use super::{AndroidLibrary, LibraryManifest, manifest_merger};
 
+use manifest_merger::{AppManifest, DefaultAttribute};
+
 use crate::project::{FileAssociation, UsageDescriptions};
 use crate::usage_descriptions;
 
@@ -19,6 +21,19 @@ const WAFT_DOCUMENT_ACTIVITY: &str = "rs.waft.WaftDocumentActivity";
 /// The most tasks of the document activity Recents keeps before it removes the oldest, which
 /// finishes its activity as a swipe does: the most Android takes, where its default is 16.
 const MAX_RECENTS: u32 = 50;
+
+/// What the app says it is, for a system that asks, unless its own manifest says otherwise. An app
+/// that says nothing is `CATEGORY_UNDEFINED`, and the makers' own optimisers take an uncategorised
+/// app that draws with the GPU for a game they do not know and hold it at 60 Hz whatever the panel
+/// can do. Saying anything at all stops that.
+const CATEGORY: &str = "productivity";
+
+/// The attributes of [`manifest`] that are defaults, which the app's own manifest overrides: the
+/// category. Every other value it writes is Waft's.
+pub(super) const DEFAULT_ATTRIBUTES: [DefaultAttribute; 1] = [DefaultAttribute {
+    element: "application",
+    attribute: "android:appCategory",
+}];
 
 /// Waft's file provider, which shares a file of the app's with the app that opens it.
 const WAFT_FILE_PROVIDER: &str = "rs.waft.WaftFileProvider";
@@ -60,11 +75,8 @@ pub(super) struct Manifest<'a> {
     pub(super) target_sdk: u32,
     pub(super) debuggable: bool,
     pub(super) has_icon: bool,
-    pub(super) category: &'a str,
     /// The kinds of file the system offers the app for.
     pub(super) file_associations: &'a [FileAssociation],
-    /// The permissions the app asks for besides [`PERMISSIONS`].
-    pub(super) permissions: &'a [String],
     /// The devices the app declares it opens, whose permissions and features it asks for.
     pub(super) devices: &'a UsageDescriptions,
 }
@@ -147,20 +159,14 @@ pub(super) fn manifest(manifest: &Manifest) -> String {
         min_sdk = manifest.min_sdk,
         target_sdk = manifest.target_sdk,
         label = xml_escape(manifest.label),
-        category = manifest.category,
+        category = CATEGORY,
         activity = WAFT_ACTIVITY,
         document_activity = WAFT_DOCUMENT_ACTIVITY,
         max_recents = MAX_RECENTS,
         library = manifest.library,
         provider = WAFT_FILE_PROVIDER,
         receiver = WAFT_NOTIFICATION_RECEIVER,
-        permissions = uses_permissions(
-            &[
-                manifest.permissions,
-                &usage_descriptions::android_permissions(manifest.devices),
-            ]
-            .concat()
-        ),
+        permissions = uses_permissions(&usage_descriptions::android_permissions(manifest.devices)),
         features = uses_features(&usage_descriptions::android_features(manifest.devices)),
         queried_schemes_key = QUERIED_SCHEMES_KEY,
         queried_schemes = QUERIED_SCHEMES.join(","),
@@ -301,8 +307,13 @@ pub(super) fn version_code(version: &str) -> u32 {
         .max(1)
 }
 
-/// Waft's manifest with each library's merged into it, the first listed first.
-pub(super) fn merge_manifests(wafts: &str, libraries: &[AndroidLibrary]) -> Result<String> {
+/// Waft's manifest with the app's own, `apps`, merged into it, then each library's, the first
+/// listed first.
+pub(super) fn merge_manifests(
+    wafts: &str,
+    apps: Option<&AppManifest>,
+    libraries: &[AndroidLibrary],
+) -> Result<String> {
     let manifests: Vec<LibraryManifest> = libraries
         .iter()
         .filter_map(|library| {
@@ -312,7 +323,7 @@ pub(super) fn merge_manifests(wafts: &str, libraries: &[AndroidLibrary]) -> Resu
             })
         })
         .collect();
-    manifest_merger::merge(wafts, &manifests)
+    manifest_merger::merge(wafts, apps, &DEFAULT_ATTRIBUTES, &manifests)
 }
 
 #[cfg(test)]
@@ -339,9 +350,7 @@ mod tests {
             target_sdk: 34,
             debuggable: true,
             has_icon: false,
-            category: "productivity",
             file_associations: &[],
-            permissions: &[],
             devices: &UsageDescriptions::default(),
         });
         assert!(manifest.contains(r#"package="com.example.my_app""#));
@@ -383,9 +392,7 @@ mod tests {
             target_sdk: 34,
             debuggable: false,
             has_icon: false,
-            category: "productivity",
             file_associations: &[],
-            permissions: &[],
             devices: &UsageDescriptions::default(),
         });
         let launcher =
@@ -426,9 +433,7 @@ mod tests {
             target_sdk: 34,
             debuggable: false,
             has_icon: false,
-            category: "productivity",
             file_associations: &[],
-            permissions: &[],
             devices: &UsageDescriptions::default(),
         });
         assert!(manifest.contains(r#"android:name="rs.waft.WaftFileProvider""#));
@@ -482,9 +487,7 @@ mod tests {
             target_sdk: 34,
             debuggable: false,
             has_icon: false,
-            category: "productivity",
             file_associations: &[],
-            permissions: &[],
             devices: &UsageDescriptions::default(),
         });
         assert!(manifest.contains(
@@ -518,9 +521,7 @@ mod tests {
             target_sdk: 34,
             debuggable: false,
             has_icon: false,
-            category: "productivity",
             file_associations: &[],
-            permissions: &["android.permission.CAMERA".to_owned()],
             devices: &camera,
         });
         assert_eq!(
@@ -528,7 +529,7 @@ mod tests {
                 .matches(r#"<uses-permission android:name="android.permission.CAMERA" />"#)
                 .count(),
             1,
-            "asked for once, though the app names it too"
+            "asked for once"
         );
         assert!(manifest.contains(
             r#"<uses-feature android:name="android.hardware.camera" android:required="false" />"#
@@ -604,9 +605,7 @@ mod tests {
             target_sdk: 34,
             debuggable: false,
             has_icon: false,
-            category: "productivity",
             file_associations: &associations,
-            permissions: &[],
             devices: &UsageDescriptions::default(),
         });
         let activity =
