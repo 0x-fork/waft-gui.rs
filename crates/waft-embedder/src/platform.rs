@@ -518,9 +518,10 @@ pub trait Platform: Any {
 
     /// Asks for a view in a window configured as `config`, carrying `initial_data`
     /// ([`View::initial_data`](crate::View::initial_data)), such as which screen to show. A
-    /// desktop makes the window, Android a task of its own; a platform that gives the app its views
-    /// and makes none, an iPhone or an embedder, answers
-    /// [`ViewError::Unsupported`](crate::ViewError::Unsupported). The view
+    /// desktop makes the window, Android a task of its own, an iPad that has more than one window
+    /// of the app's a window scene; a platform that gives the app its views and makes none, an
+    /// iPhone or an embedder, answers [`ViewError::Unsupported`](crate::ViewError::Unsupported).
+    /// The view
     /// arrives later, through `EmbedderClient::view_added`, carrying the id answered here; a
     /// request that fails on the way is reported through `EmbedderClient::view_request_failed`.
     fn request_view(

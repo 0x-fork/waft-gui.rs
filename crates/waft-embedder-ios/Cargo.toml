@@ -37,7 +37,7 @@ pollster.workspace = true
 dispatch2 = "0.3"
 block2 = "0.6"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDate", "NSDictionary", "NSIndexSet", "NSItemProvider", "NSLocale", "NSNotification", "NSObject", "NSOperation", "NSPropertyList", "NSRunLoop", "NSSet", "NSString", "NSURL", "NSValue", "block2"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSIndexSet", "NSItemProvider", "NSLocale", "NSNotification", "NSObject", "NSOperation", "NSPropertyList", "NSRunLoop", "NSSet", "NSString", "NSURL", "NSUserActivity", "NSValue", "block2"] }
 objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
 # The display link the frames are drawn at, and the layer of each view.
 objc2-quartz-core = { version = "0.3", features = ["CABase", "CADisplayLink", "CAFrameRateRange", "CALayer", "objc2-core-foundation"] }

@@ -1,6 +1,7 @@
 //! Waft's scene delegate, which the `UIApplicationSceneManifest` cargo waft writes names for every
 //! window scene, as Flutter's `FlutterSceneDelegate` is named in its app template: it hands the host
-//! each scene's connection, with the URLs it was opened for, its moves between the foreground and
+//! each scene's connection, with the URLs it was opened for and what its user activity and its
+//! session carry of the view it shows (`view_requests.rs`), its moves between the foreground and
 //! the background, its disconnection, and the URLs it is asked to open later. The window is the
 //! host's to make (`view.rs`), as the delegate keeps nothing of a scene.
 //!
@@ -21,6 +22,7 @@ use objc2_ui_kit::{
 
 use crate::host::{HostEvent, deliver};
 use crate::lifecycle::SceneState;
+use crate::scene_sessions;
 
 define_class!(
     // SAFETY: UIResponder has no subclassing requirements, and `WaftSceneDelegate` has no `Drop`.
@@ -51,6 +53,8 @@ define_class!(
                 scene,
                 session: session.persistentIdentifier().to_string(),
                 urls: contexts.as_deref().map(urls_of).unwrap_or_default(),
+                activity: scene_sessions::carried_by_activities(&options.userActivities()),
+                kept: scene_sessions::carried_by_session(session),
             });
         }
 

@@ -4,9 +4,11 @@
 //! A view is one scene's window (`view.rs`), and outlives the scene: UIKit disconnects a scene in
 //! the background to free its memory and connects it again, by the same session, when the user
 //! comes back, and the view the session had is the scene's again. The view the app is given at
-//! launch, Flutter's implicit view, goes to the first scene that connects. A view is reached by its
-//! id, or by its scene's session, and a frame is asked for and drawn by view. Flutter's iOS
-//! embedding has no counterpart, since its engine feeds one view controller in one scene.
+//! launch, Flutter's implicit view, goes to the first scene that connects as the app's main window,
+//! and every other scene shows a view of its own: one the app asked for, or one the platform gave
+//! (`view_requests.rs`). A view is reached by its id, or by its scene's session, and a frame is
+//! asked for and drawn by view. Flutter's iOS embedding has no counterpart, since its engine feeds
+//! one view controller in one scene.
 //!
 //! The invariant a later editor must keep: a view's asking for a frame is held until a refresh
 //! finds it in sight, its scene connected and in the foreground, as `Platform::request_frame`
@@ -70,16 +72,14 @@ impl Views {
         self.views.borrow().values().cloned().collect()
     }
 
-    /// The view the scene of `session` shows: the one that session had, or else the first view
-    /// that never had a scene, the implicit view for the first scene; `None` where every view has
-    /// had one, and the scene needs a view of its own.
-    pub(crate) fn for_session(&self, session: &str) -> Option<Rc<IosView>> {
-        let views = self.views.borrow();
-        let had = views
+    /// The view no scene shows: the implicit view before its first scene, or after the user closed
+    /// its session for good, which a scene that connects as the app's main window shows.
+    pub(crate) fn without_a_scene(&self) -> Option<Rc<IosView>> {
+        self.views
+            .borrow()
             .values()
-            .find(|view| view.session().as_deref() == Some(session));
-        let never_placed = || views.values().find(|view| view.session().is_none());
-        had.or_else(never_placed).cloned()
+            .find(|view| view.session().is_none())
+            .cloned()
     }
 
     /// The view of `session`, if a scene of that session ever showed one.

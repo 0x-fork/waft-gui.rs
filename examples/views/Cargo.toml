@@ -11,6 +11,10 @@ publish = false
 identifier = "rs.waft.views"
 name = "Views"
 
+# Each view in a window of its own on an iPad, which an app turns on.
+[package.metadata.waft.ios]
+info_plist = "ios/Info.plist"
+
 # The activity loads the library. Named apart from the binary: on Windows a cdylib and a binary of
 # one name write the same `.pdb`.
 [lib]

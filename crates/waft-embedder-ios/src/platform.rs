@@ -15,6 +15,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use dispatch2::DispatchQueue;
+use objc2::MainThreadMarker;
 use objc2_foundation::{NSLocale, NSString};
 use waft_embedder::image_codecs::ImageCodecs;
 use waft_embedder::{
@@ -30,9 +32,12 @@ use waft_embedder_apple::hardware_buffers::SurfaceBufferAllocator;
 use crate::display_link::DisplayLink;
 use crate::file_dialogs::DocumentPickers;
 use crate::gpu::Gpu;
+use crate::host::{HostEvent, deliver};
 use crate::opener::UiKitOpener;
 use crate::pasteboard::Pasteboard;
+use crate::scene_sessions;
 use crate::view::SCREEN;
+use crate::view_requests::{ViewRequests, this_run};
 use crate::views::Views;
 use crate::vsync_waiter::{DisplayLinkWaiter, Waits};
 use crate::wakes::{IosDispatcher, Wakes};
@@ -45,6 +50,8 @@ use crate::wakes::{IosDispatcher, Wakes};
 pub struct IosPlatform {
     /// The app's views, and the frames they asked for (`views.rs`).
     views: Rc<Views>,
+    /// The views the app asked for whose scenes have not connected (`view_requests.rs`).
+    view_requests: ViewRequests,
     /// The display link a frame asked for starts.
     display_link: Rc<DisplayLink>,
     /// When the framework asked to be woken, shared with whatever thread asked.
@@ -93,6 +100,7 @@ impl IosPlatform {
             file_dialogs: DocumentPickers::new(Rc::clone(&views)),
             opener: UiKitOpener::new(Rc::clone(&views)),
             views,
+            view_requests: ViewRequests::new(this_run()),
             display_link,
             wakes,
             vsync_waits: Arc::default(),
@@ -117,6 +125,11 @@ impl IosPlatform {
             image_codecs: waft_embedder_apple::image_codecs::image_codecs(),
             caption_settings: waft_embedder_apple::caption_appearance::caption_settings(),
         }
+    }
+
+    /// The views the app asked for whose scenes have not connected.
+    pub(crate) fn view_requests(&self) -> &ViewRequests {
+        &self.view_requests
     }
 
     /// The renderer's image store, on the device every view draws with: an image made through it
@@ -241,14 +254,27 @@ impl Platform for IosPlatform {
         self.views.get(id).map(|view| view as ViewRef)
     }
 
-    /// None yet: a view is a scene's, and a scene the app asks for, an iPad's second window, is
-    /// not asked for here.
+    /// A window scene of its own on an iPad, which UIKit makes for the request and the host shows
+    /// the view in as it connects (`view_requests.rs`); the window's title is the scene's, and the
+    /// rest of `config` is the system's to decide. Refused at once where the app has one window at
+    /// a time, as iOS refuses another scene there: on an iPhone, and where the app's `Info.plist`
+    /// leaves multiple windows off.
     fn request_view(
         &self,
-        _config: WindowConfig,
-        _initial_data: Option<String>,
+        config: WindowConfig,
+        initial_data: Option<String>,
     ) -> Result<RequestId, ViewError> {
-        Err(ViewError::Unsupported)
+        let main_thread =
+            MainThreadMarker::new().expect("the platform is reached on the main thread");
+        if !scene_sessions::supports_multiple_scenes(main_thread) {
+            return Err(ViewError::Unsupported);
+        }
+        let (request, carried) = self.view_requests.request(config, initial_data);
+        scene_sessions::request_scene(main_thread, &carried, move |reason| {
+            DispatchQueue::main()
+                .exec_async(move || deliver(HostEvent::ViewRequestFailed(request, reason)));
+        });
+        Ok(request)
     }
 
     fn platform_brightness(&self) -> Brightness {
