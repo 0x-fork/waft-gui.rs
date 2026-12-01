@@ -45,18 +45,23 @@ pub fn check(macos: &MacosMetadata, metadata: &Metadata) -> Result<()> {
 }
 
 /// Builds every helper and library the app's bundle carries, as the app's executable is built:
-/// with the same profile, for this machine.
-pub fn build(project: &Project, profile: Profile) -> Result<Vec<Carried>> {
+/// with the same profile, for this machine, in the same environment, `env`, so each is compiled
+/// for the same macOS version.
+pub fn build(
+    project: &Project,
+    profile: Profile,
+    env: &[(&'static str, String)],
+) -> Result<Vec<Carried>> {
     let helpers = project
         .macos
         .helpers
         .iter()
-        .map(|helper| build_helper(project, profile, helper));
+        .map(|helper| build_helper(project, profile, helper, env));
     let libraries = project
         .macos
         .libraries
         .iter()
-        .map(|library| build_library(project, profile, library));
+        .map(|library| build_library(project, profile, library, env));
     helpers.chain(libraries).collect()
 }
 
@@ -75,14 +80,19 @@ pub fn put_in(contents: &Path, carried: &[Carried]) -> Result<Vec<PathBuf>> {
         .collect()
 }
 
-fn build_helper(project: &Project, profile: Profile, helper: &Helper) -> Result<Carried> {
+fn build_helper(
+    project: &Project,
+    profile: Profile,
+    helper: &Helper,
+    env: &[(&'static str, String)],
+) -> Result<Carried> {
     let file = cargo::build(&Build {
         project,
         package: &helper.package,
         profile,
         triple: None,
         artifact: Artifact::Executable(&helper.bin),
-        env: Vec::new(),
+        env: env.to_vec(),
         link_inputs: Vec::new(),
     })?;
     Ok(Carried {
@@ -91,14 +101,19 @@ fn build_helper(project: &Project, profile: Profile, helper: &Helper) -> Result<
     })
 }
 
-fn build_library(project: &Project, profile: Profile, library: &Library) -> Result<Carried> {
+fn build_library(
+    project: &Project,
+    profile: Profile,
+    library: &Library,
+    env: &[(&'static str, String)],
+) -> Result<Carried> {
     let file = cargo::build(&Build {
         project,
         package: &library.package,
         profile,
         triple: None,
         artifact: Artifact::Library(&library.lib),
-        env: Vec::new(),
+        env: env.to_vec(),
         link_inputs: Vec::new(),
     })?;
     Ok(Carried {

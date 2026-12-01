@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use plist::{Dictionary, Value};
 
@@ -111,8 +111,8 @@ fn sign_ad_hoc(app: &Path) -> Result<()> {
 }
 
 /// Signs `app` with the keychain's Apple Development certificate and a profile that lets it run on
-/// `device`, or on the team's devices where none is named: one Xcode stored, or else one Xcode gets
-/// now, as `flutter run` has Xcode get it.
+/// `device`, or on the team's devices where none is named, and grants the entitlements the app asks
+/// for: one Xcode stored, or else one Xcode gets now, as `flutter run` has Xcode get it.
 fn sign_for_development(
     project: &Project,
     app: &Path,
@@ -120,10 +120,13 @@ fn sign_for_development(
     device: Option<&IosDevice>,
 ) -> Result<()> {
     let (identity, team) = apple::development_identity(project.ios.team.as_deref())?;
+    let asked_for = app_entitlements(project)?;
+    let entitlement_keys: Vec<String> = asked_for.keys().cloned().collect();
     let signed = Signed {
         bundle_id: &project.identifier,
         team: &team,
         device: device.map(|device| device.udid.as_str()),
+        entitlements: &entitlement_keys,
     };
     let profile = match profiles::stored_profile(&signed) {
         Some(profile) => profile,
@@ -133,12 +136,15 @@ fn sign_for_development(
                 team: signed.team,
                 device: signed.device,
                 minimum_version: &minimum_version(project),
+                entitlements: project.ios.entitlements.as_deref(),
             };
             provisioning::obtain_profile(&request, &out.join("provisioning"))?;
             profiles::stored_profile(&signed).with_context(|| {
                 format!(
-                    "Xcode got no provisioning profile for {} (team {}) that Waft finds among those it stores",
-                    signed.bundle_id, signed.team
+                    "Xcode got no provisioning profile for {} (team {}) that Waft finds among those it stores{}",
+                    signed.bundle_id,
+                    signed.team,
+                    granting(&entitlement_keys)
                 )
             })?
         }
@@ -147,7 +153,7 @@ fn sign_for_development(
     let entitlements = out.join("entitlements.plist");
     plist::to_file_xml(
         &entitlements,
-        &development_entitlements(&project.identifier, &team),
+        &development_entitlements(&project.identifier, &team, asked_for),
     )?;
     println!("signing with {} ({})", identity.name, profile.name);
     apple::sign(
@@ -161,8 +167,36 @@ fn sign_for_development(
     )
 }
 
-fn development_entitlements(bundle_id: &str, team: &str) -> Value {
-    let mut entitlements = Dictionary::new();
+/// The entitlements the app asks for in its `ios.entitlements` plist; none without one.
+fn app_entitlements(project: &Project) -> Result<Dictionary> {
+    let Some(path) = &project.ios.entitlements else {
+        return Ok(Dictionary::new());
+    };
+    let value = Value::from_file(path)
+        .with_context(|| format!("reading the iOS entitlements {}", path.display()))?;
+    match value {
+        Value::Dictionary(entitlements) => Ok(entitlements),
+        _ => bail!(
+            "the iOS entitlements {} are not a dictionary of entitlements",
+            path.display()
+        ),
+    }
+}
+
+/// ", granting <keys>", for a message about a profile, where the app asks for any.
+fn granting(keys: &[String]) -> String {
+    if keys.is_empty() {
+        String::new()
+    } else {
+        format!(", granting {}", keys.join(", "))
+    }
+}
+
+/// What a development build is signed with: the entitlements the app asks for, `asked_for`, and
+/// the ones the profile is made for, the app's id, its team and leave to be debugged, which win
+/// where the app names one too, as they must match the profile.
+fn development_entitlements(bundle_id: &str, team: &str, asked_for: Dictionary) -> Value {
+    let mut entitlements = asked_for;
     entitlements.insert(
         "application-identifier".to_owned(),
         Value::String(format!("{team}.{bundle_id}")),
@@ -186,6 +220,29 @@ mod tests {
         assert_eq!(ExportMethod::AdHoc.xcode_method(), "release-testing");
         assert_eq!(ExportMethod::Development.xcode_method(), "debugging");
         assert_eq!(ExportMethod::Enterprise.xcode_method(), "enterprise");
+    }
+
+    #[test]
+    fn a_development_build_is_signed_with_the_apps_entitlements_under_its_own() {
+        let mut asked_for = Dictionary::new();
+        asked_for.insert(
+            "com.apple.developer.kernel.increased-memory-limit".to_owned(),
+            Value::Boolean(true),
+        );
+        asked_for.insert("get-task-allow".to_owned(), Value::Boolean(false));
+
+        let signed_with = development_entitlements("com.example.app", "TEAM123456", asked_for);
+
+        let signed_with = signed_with.as_dictionary().unwrap();
+        assert_eq!(
+            signed_with["com.apple.developer.kernel.increased-memory-limit"].as_boolean(),
+            Some(true)
+        );
+        assert_eq!(signed_with["get-task-allow"].as_boolean(), Some(true));
+        assert_eq!(
+            signed_with["application-identifier"].as_string(),
+            Some("TEAM123456.com.example.app")
+        );
     }
 
     #[test]

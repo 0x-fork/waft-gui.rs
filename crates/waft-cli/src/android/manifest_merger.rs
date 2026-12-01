@@ -1,9 +1,16 @@
-//! The manifest merger: each Android library's manifest merged into the one Waft writes, as
-//! Android's Gradle plugin merges a library's into an app's ("Merge multiple manifest files" on
-//! developer.android.com), for the elements of [`MANIFEST_CHILDREN`] and below.
+//! The manifest merger: the app's own partial manifest and each Android library's merged into the
+//! one Waft writes, as Android's Gradle plugin merges an app module's main manifest and its
+//! libraries' ("Manage manifest files" on developer.android.com, `build/manage-manifests`), for
+//! the elements of [`MANIFEST_CHILDREN`] and below.
 //!
-//! Waft's manifest is the app's and has the highest priority; the libraries follow in the order
-//! the app lists them. An element of a library is matched to one already merged by its match key
+//! Waft's manifest and the app's own are the app's and have the highest priority, the app's merged
+//! into Waft's first; the libraries follow in the order the app lists them. An element of the app's
+//! is matched as a library's is, and each value Waft wrote is one of two kinds: Waft's, which the
+//! app's setting refuses, or a default, which the app's value overrides; the generator names its
+//! defaults ([`DefaultAttribute`]). An element's match key names it rather than setting a value, so
+//! the app's `<activity android:name="rs.waft.WaftActivity">` adds to Waft's activity. The package,
+//! its versions and its levels are Waft's like any value it wrote, as Gradle writes a module's from
+//! its build file. An element of a library is matched to one already merged by its match key
 //! (`android:name`, or being the only one of its parent) and its attributes are merged into it: an
 //! attribute the merged element lacks is added, the same value twice is one, and two values are a
 //! conflict, which is refused, as Gradle refuses it until the app adds a merge rule marker. An
@@ -18,15 +25,56 @@
 //! package name, its relative class names (`.Receiver`) become full ones under the library's
 //! package, and its lint-only `tools:` attributes are dropped.
 //!
-//! What it does not merge it refuses, naming the library and the element: an element outside the
-//! stated set, a `tools:` merge rule marker (the app writes no manifest of its own to put one in),
-//! a placeholder other than `${applicationId}`, and a conflict. A later editor who widens the set
+//! What it does not merge it refuses, naming the manifest and the element: an element outside the
+//! stated set, a `tools:` merge rule marker, which Waft applies for no manifest, a placeholder
+//! other than `${applicationId}`, a conflict, and a value of Waft's the app's manifest sets. A later editor who widens the set
 //! adds a [`Rule`] with the match key and the merge policy Android's table of merge policies gives
 //! the element, never a way to let an element through unmerged.
+
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
 use super::xml::{self, Attribute, Element};
+
+/// The app's own partial manifest, `[package.metadata.waft.android] manifest`.
+pub struct AppManifest {
+    /// Its path, which every refusal names.
+    pub path: String,
+    pub manifest: Element,
+}
+
+impl AppManifest {
+    /// The manifest at `path`, parsed.
+    pub fn read(path: &Path) -> Result<AppManifest> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("reading the app's manifest {}", path.display()))?;
+        let manifest = xml::parse(&text)
+            .with_context(|| format!("the app's manifest {} does not parse", path.display()))?;
+        Ok(AppManifest {
+            path: path.display().to_string(),
+            manifest,
+        })
+    }
+}
+
+/// An attribute Waft writes that is a default, which the app's own manifest overrides: every other
+/// attribute Waft writes is Waft's.
+pub struct DefaultAttribute {
+    /// The element's name, of an element of which there is one: `application`.
+    pub element: &'static str,
+    pub attribute: &'static str,
+}
+
+/// Whose manifest an element is merged from, which decides how its attributes merge with those of
+/// the element already merged.
+#[derive(Clone, Copy)]
+enum Merging<'d> {
+    /// A library's: the same value twice is one, another is a conflict, as Gradle merges one.
+    Library,
+    /// The app's own: a value Waft wrote is Waft's, refused, unless `defaults` names it.
+    App { defaults: &'d [DefaultAttribute] },
+}
 
 /// The manifest of one Android library, and how the app names the library.
 pub struct LibraryManifest<'a> {
@@ -102,9 +150,10 @@ const QUERIES_CHILDREN: &[Rule] = &[
     kept("provider"),
 ];
 
-/// The elements of a library's `<manifest>` that are merged, besides `<uses-sdk>`, which is
-/// checked.
+/// The elements of a `<manifest>` that are merged. A library's `<uses-sdk>` is checked, never merged;
+/// the app's is merged, so a value of Waft's in it is refused as any other is.
 const MANIFEST_CHILDREN: &[Rule] = &[
+    merged_by("uses-sdk", Key::Single, &[]),
     merged_by("uses-permission", Key::Name, &[]),
     merged_by("uses-permission-sdk-23", Key::Name, &[]),
     merged_by("permission", Key::Name, &[]),
@@ -137,8 +186,14 @@ const CLASS_NAME_ATTRIBUTES: [(&str, &str); 9] = [
 /// The only placeholder a build defines whatever the app configures.
 const APPLICATION_ID_PLACEHOLDER: &str = "applicationId";
 
-/// Waft's manifest, `app`, with each of `libraries` merged into it in turn.
-pub fn merge(app: &str, libraries: &[LibraryManifest]) -> Result<String> {
+/// Waft's manifest, `app`, with the app's own, `apps`, merged into it, then each of `libraries` in
+/// turn.
+pub fn merge(
+    app: &str,
+    apps: Option<&AppManifest>,
+    defaults: &[DefaultAttribute],
+    libraries: &[LibraryManifest],
+) -> Result<String> {
     let app = xml::parse(app).context("Waft's own manifest does not parse")?;
     let application_id = app
         .attribute("package")
@@ -146,6 +201,10 @@ pub fn merge(app: &str, libraries: &[LibraryManifest]) -> Result<String> {
         .to_owned();
     let app_sdk = UsesSdk::of(&app).context("Waft's manifest has no numeric <uses-sdk>")?;
     let mut merged = Node::from_element(&app, APP_SOURCE);
+    if let Some(apps) = apps {
+        merge_apps(&mut merged, apps, &application_id, defaults)
+            .with_context(|| format!("{}: the app's manifest cannot be merged", apps.path))?;
+    }
     for library in libraries {
         merge_library(&mut merged, library, &application_id, app_sdk)
             .with_context(|| format!("{}: its manifest cannot be merged", library.library))?;
@@ -163,6 +222,33 @@ pub fn package(manifest: &Element) -> Result<&str> {
         .context("its <manifest> names no package")
 }
 
+/// Merges the app's own manifest, its relative class names under the app's package, its namespace
+/// declarations aside: a value Waft wrote is Waft's unless `defaults` names it.
+fn merge_apps<'a>(
+    merged: &mut Node<'a>,
+    apps: &'a AppManifest,
+    application_id: &str,
+    defaults: &[DefaultAttribute],
+) -> Result<()> {
+    let manifest = &apps.manifest;
+    if manifest.name != "manifest" {
+        bail!("its root element is <{}>, not <manifest>", manifest.name);
+    }
+    let prepared = prepare(manifest, application_id, application_id)?;
+    for attribute in prepared
+        .attributes
+        .iter()
+        .filter(|attribute| !attribute.name.starts_with("xmlns"))
+    {
+        merged.merge_apps_attribute(attribute, &apps.path, None, defaults)?;
+    }
+    let merging = Merging::App { defaults };
+    for child in &prepared.children {
+        merge_child(merged, child, MANIFEST_CHILDREN, &apps.path, merging)?;
+    }
+    Ok(())
+}
+
 fn merge_library<'a>(
     merged: &mut Node<'a>,
     library: &LibraryManifest<'a>,
@@ -177,7 +263,13 @@ fn merge_library<'a>(
         .iter()
         .filter(|child| child.name != "uses-sdk")
     {
-        merge_child(merged, child, MANIFEST_CHILDREN, library.library)?;
+        merge_child(
+            merged,
+            child,
+            MANIFEST_CHILDREN,
+            library.library,
+            Merging::Library,
+        )?;
     }
     for permission in implied_permissions(target_sdk, app_sdk.target, merged) {
         let mut uses_permission = Element::new("uses-permission");
@@ -185,7 +277,13 @@ fn merge_library<'a>(
             name: "android:name".to_owned(),
             value: permission.to_owned(),
         });
-        merge_child(merged, &uses_permission, MANIFEST_CHILDREN, library.library)?;
+        merge_child(
+            merged,
+            &uses_permission,
+            MANIFEST_CHILDREN,
+            library.library,
+            Merging::Library,
+        )?;
     }
     Ok(())
 }
@@ -346,13 +444,14 @@ fn implied_permissions(library_target: u32, app_target: u32, merged: &Node) -> V
     implied
 }
 
-/// Merges `child`, an element of the library `source`, into `parent` by the rule `rules` give
-/// its name; refused for an element they do not name.
+/// Merges `child`, an element of the manifest `source`, into `parent` by the rule `rules` give
+/// its name, its attributes as `merging` says; refused for an element they do not name.
 fn merge_child<'a>(
     parent: &mut Node<'a>,
     child: &Element,
     rules: &[Rule],
     source: &'a str,
+    merging: Merging,
 ) -> Result<()> {
     let Some(rule) = rules.iter().find(|rule| rule.element == child.name) else {
         bail!(
@@ -375,7 +474,15 @@ fn merge_child<'a>(
                     parent.children.len() - 1
                 }
             };
-            merge_element(&mut parent.children[index], child, children, source)?;
+            let key_attribute = key.map(|(name, _)| name);
+            merge_element(
+                &mut parent.children[index],
+                child,
+                children,
+                source,
+                merging,
+                key_attribute,
+            )?;
         }
     }
     Ok(())
@@ -396,17 +503,26 @@ fn match_key(element: &Element, key: Key) -> Result<Option<(&'static str, &str)>
         .with_context(|| format!("{} has no android:name", describe_element(element)))
 }
 
+/// Merges `element`'s attributes into `merged`, which it matched by `key_attribute`, as `merging`
+/// says, then its children by `children`.
 fn merge_element<'a>(
     merged: &mut Node<'a>,
     element: &Element,
     children: &[Rule],
     source: &'a str,
+    merging: Merging,
+    key_attribute: Option<&str>,
 ) -> Result<()> {
     for attribute in &element.attributes {
-        merged.merge_attribute(attribute, source)?;
+        match merging {
+            Merging::Library => merged.merge_attribute(attribute, source)?,
+            Merging::App { defaults } => {
+                merged.merge_apps_attribute(attribute, source, key_attribute, defaults)?
+            }
+        }
     }
     for child in &element.children {
-        merge_child(merged, child, children, source)?;
+        merge_child(merged, child, children, source, merging)?;
     }
     Ok(())
 }
@@ -509,6 +625,42 @@ impl<'a> Node<'a> {
         )
     }
 
+    /// Adds `attribute` from the app's own manifest, `source`. A value Waft wrote is Waft's, and
+    /// refused, unless `defaults` names it for this element, which the app's value overrides; the
+    /// attribute the element is matched by, `key`, names it rather than setting a value. One the
+    /// app gave twice merges as a library's does.
+    fn merge_apps_attribute(
+        &mut self,
+        attribute: &Attribute,
+        source: &'a str,
+        key: Option<&str>,
+        defaults: &[DefaultAttribute],
+    ) -> Result<()> {
+        let element = self.describe();
+        let is_default = defaults
+            .iter()
+            .any(|default| default.element == self.name && default.attribute == attribute.name);
+        let Some(merged) = self
+            .attributes
+            .iter_mut()
+            .find(|merged| merged.name == attribute.name)
+        else {
+            return self.merge_attribute(attribute, source);
+        };
+        if merged.source != APP_SOURCE || key == Some(attribute.name.as_str()) {
+            return self.merge_attribute(attribute, source);
+        }
+        if !is_default {
+            bail!(
+                "it sets {element} {}, which Waft writes itself",
+                attribute.name
+            );
+        }
+        merged.value = attribute.value.clone();
+        merged.source = source;
+        Ok(())
+    }
+
     /// `<receiver android:name="…">`, or `<application>` for an element without a name.
     fn describe(&self) -> String {
         describe(&self.name, self.attribute("android:name"))
@@ -533,7 +685,7 @@ mod tests {
     const APP: &str = r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.app">
   <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="34" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-  <application android:label="App" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+  <application android:label="App" android:appCategory="productivity" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
     <activity android:name="rs.waft.WaftActivity" android:exported="true">
       <intent-filter><action android:name="android.intent.action.MAIN" /></intent-filter>
     </activity>
@@ -553,7 +705,121 @@ mod tests {
             .iter()
             .map(|(library, manifest)| LibraryManifest { library, manifest })
             .collect();
-        Ok(xml::parse(&merge(APP, &manifests)?).unwrap())
+        Ok(xml::parse(&merge(APP, None, &[], &manifests)?).unwrap())
+    }
+
+    /// Waft's manifest with the app's own, whose `<manifest>` holds `body`, merged into it.
+    fn merged_with_apps(body: &str) -> Result<Element> {
+        let apps = AppManifest {
+            path: "android/AndroidManifest.xml".to_owned(),
+            manifest: xml::parse(&format!(
+                r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android">{body}</manifest>"#
+            ))
+            .unwrap(),
+        };
+        Ok(xml::parse(&merge(
+            APP,
+            Some(&apps),
+            &crate::android::manifest::DEFAULT_ATTRIBUTES,
+            &[],
+        )?)
+        .unwrap())
+    }
+
+    #[test]
+    fn the_apps_manifest_adds_a_permission_and_an_intent_filter_to_wafts_activity() {
+        let manifest = merged_with_apps(
+            r#"<uses-permission android:name="android.permission.INTERNET" />
+            <application>
+              <activity android:name="rs.waft.WaftActivity">
+                <intent-filter>
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <data android:scheme="waos" />
+                </intent-filter>
+              </activity>
+            </application>"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            named(&manifest, "uses-permission", "android.permission.INTERNET").len(),
+            1
+        );
+        let activities = named(
+            child(&manifest, "application"),
+            "activity",
+            "rs.waft.WaftActivity",
+        );
+        assert_eq!(
+            activities.len(),
+            1,
+            "the app's activity is Waft's, matched by its name"
+        );
+        let filters: Vec<&Element> = activities[0]
+            .children
+            .iter()
+            .filter(|child| child.name == "intent-filter")
+            .collect();
+        assert_eq!(
+            filters.len(),
+            2,
+            "Waft's launcher filter and the app's, kept side by side"
+        );
+        assert_eq!(
+            child(filters[1], "data").attribute("android:scheme"),
+            Some("waos")
+        );
+    }
+
+    #[test]
+    fn an_element_the_merger_does_not_merge_is_refused_in_the_apps_manifest() {
+        let refusal = format!(
+            "{:#}",
+            merged_with_apps(r#"<supports-screens android:anyDensity="true" />"#).unwrap_err()
+        );
+
+        assert!(
+            refusal.contains("<supports-screens> in <manifest> is not an element"),
+            "{refusal}"
+        );
+        assert!(refusal.contains("android/AndroidManifest.xml"), "{refusal}");
+    }
+
+    #[test]
+    fn an_attribute_waft_writes_that_is_no_default_is_refused_in_the_apps_manifest() {
+        let refusal = format!(
+            "{:#}",
+            merged_with_apps(r#"<application android:label="Other" />"#).unwrap_err()
+        );
+
+        assert!(
+            refusal.contains("it sets <application> android:label, which Waft writes itself"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn a_level_waft_writes_is_refused_in_the_apps_manifest() {
+        let refusal = format!(
+            "{:#}",
+            merged_with_apps(r#"<uses-sdk android:minSdkVersion="30" />"#).unwrap_err()
+        );
+
+        assert!(
+            refusal.contains("it sets <uses-sdk> android:minSdkVersion, which Waft writes itself"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn a_default_attribute_is_overridden_by_the_apps_manifest() {
+        let manifest = merged_with_apps(r#"<application android:appCategory="game" />"#).unwrap();
+
+        assert_eq!(
+            child(&manifest, "application").attribute("android:appCategory"),
+            Some("game")
+        );
     }
 
     fn refusal(libraries: &[(&str, Element)]) -> String {

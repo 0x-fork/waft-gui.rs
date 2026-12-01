@@ -55,7 +55,7 @@ pub use devices::{Device, default_target, emulators, ensure_ready, listed_device
 pub use sdk::sdk;
 
 use library::AndroidLibrary;
-use manifest_merger::LibraryManifest;
+use manifest_merger::{AppManifest, LibraryManifest};
 use signing::Signing;
 
 use crate::cargo::{self, Artifact, Build};
@@ -77,11 +77,6 @@ const LEAST_MIN_SDK: u32 = 31;
 /// surface at every level, and the host is told what the bars cover of it as the window's insets
 /// (`waft-embedder-android`'s `window_insets.rs`).
 const DEFAULT_TARGET_SDK: u32 = 34;
-/// What the app says it is, for a system that asks. An app that says nothing is
-/// `CATEGORY_UNDEFINED`, and the makers' own optimisers take an uncategorised app that
-/// draws with the GPU for a game they do not know and hold it at 60 Hz whatever the panel
-/// can do. Saying anything at all stops that.
-const DEFAULT_CATEGORY: &str = "productivity";
 struct Apk {
     pub path: PathBuf,
     /// The package name the system knows the app by.
@@ -147,6 +142,12 @@ fn build(project: &Project, profile: Profile, abi: Abi) -> Result<Apk> {
         link_inputs: Vec::new(),
     })?;
 
+    let apps_manifest = project
+        .android
+        .manifest
+        .as_deref()
+        .map(AppManifest::read)
+        .transpose()?;
     let package = project.android_package();
     let has_icon = write_icons(project, &stage.join("res"))?;
     let wafts_manifest = manifest(&Manifest {
@@ -158,22 +159,16 @@ fn build(project: &Project, profile: Profile, abi: Abi) -> Result<Apk> {
             .version_code
             .unwrap_or_else(|| version_code(&project.version)),
         version_name: &project.version,
-        category: project
-            .android
-            .category
-            .as_deref()
-            .unwrap_or(DEFAULT_CATEGORY),
         min_sdk,
         target_sdk: project.android.target_sdk.unwrap_or(DEFAULT_TARGET_SDK),
         debuggable: !profile.is_release(),
         has_icon,
         file_associations: &project.file_associations,
-        permissions: &project.android.permissions,
         devices: &project.usage_descriptions,
     });
     fs::write(
         stage.join("AndroidManifest.xml"),
-        merge_manifests(&wafts_manifest, &libraries)?,
+        merge_manifests(&wafts_manifest, apps_manifest.as_ref(), &libraries)?,
     )?;
     let linked = stage.join("unaligned.apk");
     link(&sdk, &stage, &linked, has_icon, &libraries)?;

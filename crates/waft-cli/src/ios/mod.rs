@@ -31,6 +31,21 @@ use crate::tools;
 
 const DEFAULT_MINIMUM_VERSION: &str = "15.0";
 
+/// The keys of an iOS app's `Info.plist` that are defaults, which the app's own overrides, besides
+/// every bundle's (`apple::DEFAULT_KEYS`): the devices and orientations it runs in, its launch
+/// screen, the capabilities a device needs for it, and the full frame rate of a ProMotion screen.
+/// Every other key [`info_plist`] writes is Waft's: the bundle's identity, versions and names, the
+/// scene manifest that makes Waft's host each scene's delegate, the system version the app is
+/// compiled for, the platform it is built for, and what its settings write (icons, usage
+/// descriptions, document types).
+const DEFAULT_KEYS: [&str; 5] = [
+    "UIDeviceFamily",
+    "UISupportedInterfaceOrientations",
+    "UILaunchScreen",
+    "UIRequiredDeviceCapabilities",
+    "CADisableMinimumFrameDurationOnPhone",
+];
+
 pub struct App {
     pub path: PathBuf,
     pub bundle_id: String,
@@ -89,10 +104,13 @@ fn build(project: &Project, profile: Profile, signing: Signing) -> Result<App> {
     fs::create_dir_all(&app)?;
     fs::copy(&executable, app.join(&project.bin))?;
     let icon_names = write_icons(project, &app)?;
-    plist::to_file_xml(
-        app.join("Info.plist"),
-        &info_plist(project, signing, &minimum_version, &icon_names),
+    let generated = info_plist(project, signing, &minimum_version, &icon_names);
+    let info = apple::merge_info_plist(
+        generated.into_dictionary().unwrap_or_default(),
+        project.ios.info_plist.as_deref(),
+        &[&apple::DEFAULT_KEYS[..], &DEFAULT_KEYS[..]].concat(),
     )?;
+    plist::to_file_xml(app.join("Info.plist"), &Value::Dictionary(info))?;
     for (source, relative) in project.resource_files()? {
         let dest = app.join(relative);
         if let Some(parent) = dest.parent() {
@@ -309,7 +327,7 @@ mod tests {
 
     #[test]
     fn info_plist_names_the_executable_and_platform() {
-        let project = test_project();
+        let project = Project::example();
         let plist = info_plist(&project, Signing::Simulator, "15.0", &[]);
         let dict = plist.as_dictionary().unwrap();
         assert_eq!(
@@ -328,7 +346,7 @@ mod tests {
 
     #[test]
     fn info_plist_adopts_the_scene_lifecycle_with_the_hosts_delegate() {
-        let project = test_project();
+        let project = Project::example();
         let plist = info_plist(&project, Signing::Simulator, "15.0", &[]);
         let dict = plist.as_dictionary().unwrap();
         let manifest = dict
@@ -364,7 +382,7 @@ mod tests {
 
     #[test]
     fn info_plist_declares_the_documents_the_app_opens_in_place() {
-        let mut project = test_project();
+        let mut project = Project::example();
         project.file_associations = serde_json::from_value(serde_json::json!([
             { "extensions": ["wapk"], "name": "WaOS program", "owner": true },
         ]))
@@ -388,7 +406,7 @@ mod tests {
                 .and_then(Value::as_boolean),
             Some(true)
         );
-        let without = info_plist(&test_project(), Signing::Simulator, "15.0", &[]);
+        let without = info_plist(&Project::example(), Signing::Simulator, "15.0", &[]);
         assert!(
             without
                 .as_dictionary()
@@ -406,7 +424,7 @@ mod tests {
         fs::create_dir_all(&app).unwrap();
         let shaped_blue = image::Rgba([10, 132, 255, 255]);
         let full_bleed_orange = image::Rgba([255, 149, 0, 255]);
-        let mut project = test_project();
+        let mut project = Project::example();
         project.icon = Some(dir.join("icon.png"));
         project.ios.icon = Some(dir.join("icon-ios.png"));
         image::RgbaImage::from_pixel(1024, 1024, shaped_blue)
@@ -427,7 +445,7 @@ mod tests {
 
     #[test]
     fn info_plist_says_why_the_app_uses_the_camera() {
-        let mut project = test_project();
+        let mut project = Project::example();
         project.usage_descriptions.camera = Some("Scans the code on a ticket.".into());
         let plist = info_plist(&project, Signing::Development(None), "15.0", &[]);
         let dict = plist.as_dictionary().unwrap();
@@ -435,30 +453,5 @@ mod tests {
             dict.get("NSCameraUsageDescription").unwrap().as_string(),
             Some("Scans the code on a ticket.")
         );
-    }
-
-    fn test_project() -> Project {
-        Project {
-            root: PathBuf::from("/tmp/x"),
-            workspace_root: PathBuf::from("/tmp/x"),
-            target_dir: PathBuf::from("/tmp/x/target"),
-            package: "myapp".into(),
-            bin: "myapp".into(),
-            library: Some("myapp".into()),
-            version: "0.1.0".into(),
-            description: None,
-            homepage: None,
-            authors: Vec::new(),
-            name: "My App".into(),
-            identifier: "com.example.myapp".into(),
-            icon: None,
-            resources: Vec::new(),
-            file_associations: Vec::new(),
-            usage_descriptions: Default::default(),
-            macos: Default::default(),
-            ios: Default::default(),
-            android: Default::default(),
-            windows: Default::default(),
-        }
     }
 }

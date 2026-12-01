@@ -5,8 +5,10 @@
 //! the others.
 //!
 //! Waft's app has no Xcode project, so the app built is the smallest one with the bundle id and the
-//! team: one target of one C file, which Xcode only needs to sign. The CLI never handles the account:
-//! Xcode reaches Apple with what it keeps.
+//! team: one target of one C file, which Xcode only needs to sign. The app's entitlements are that
+//! target's (`CODE_SIGN_ENTITLEMENTS`), so Xcode turns on the capability each needs for the app id
+//! and makes a profile that grants it, as it does for an Xcode project's. The CLI never handles the
+//! account: Xcode reaches Apple with what it keeps.
 
 use std::fs;
 use std::path::Path;
@@ -50,12 +52,14 @@ const PROJECT: &str = r#"// !$*UTF8*$!
 "#;
 
 /// What the profile is for: the app's bundle id, of a team, on the device of this UDID, or on the
-/// team's registered devices where none is named.
+/// team's registered devices where none is named, granting the entitlements in the app's
+/// `.entitlements` plist, where it has one.
 pub(super) struct Request<'a> {
     pub(super) bundle_id: &'a str,
     pub(super) team: &'a str,
     pub(super) device: Option<&'a str>,
     pub(super) minimum_version: &'a str,
+    pub(super) entitlements: Option<&'a Path>,
 }
 
 /// Has Xcode obtain and store a profile for `request`, building the smallest app in `dir`.
@@ -95,7 +99,7 @@ fn xcodebuild_arguments(request: &Request, project: &Path, derived_data: &Path) 
         Some(udid) => format!("id={udid}"),
         None => "generic/platform=iOS".to_owned(),
     };
-    vec![
+    let mut arguments = vec![
         "-project".to_owned(),
         project.display().to_string(),
         "-scheme".to_owned(),
@@ -112,8 +116,12 @@ fn xcodebuild_arguments(request: &Request, project: &Path, derived_data: &Path) 
         format!("PRODUCT_BUNDLE_IDENTIFIER={}", request.bundle_id),
         format!("DEVELOPMENT_TEAM={}", request.team),
         format!("IPHONEOS_DEPLOYMENT_TARGET={}", request.minimum_version),
-        "build".to_owned(),
-    ]
+    ];
+    if let Some(entitlements) = request.entitlements {
+        arguments.push(format!("CODE_SIGN_ENTITLEMENTS={}", entitlements.display()));
+    }
+    arguments.push("build".to_owned());
+    arguments
 }
 
 /// Why Xcode could not do `what`, from `xcodebuild`'s `log`: it signed in to no account of `team`,
@@ -148,7 +156,23 @@ mod tests {
             team: "TEAM123456",
             device,
             minimum_version: "15.0",
+            entitlements: None,
         }
+    }
+
+    #[test]
+    fn xcode_is_asked_for_a_profile_granting_the_apps_entitlements() {
+        let asking = Request {
+            entitlements: Some(Path::new("/app/ios/app.entitlements")),
+            ..request(None)
+        };
+        let arguments = xcodebuild_arguments(&asking, Path::new("/p"), Path::new("/b"));
+        assert!(
+            arguments
+                .iter()
+                .any(|a| a == "CODE_SIGN_ENTITLEMENTS=/app/ios/app.entitlements")
+        );
+        assert_eq!(arguments.last().map(String::as_str), Some("build"));
     }
 
     #[test]

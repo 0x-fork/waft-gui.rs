@@ -165,16 +165,18 @@ fn make_app(project: &Project, profile: Profile, signing: &Signing) -> Result<Pa
     if !cfg!(target_os = "macos") {
         bail!("macOS builds need macOS");
     }
+    let minimum_version = minimum_version(project)?;
+    let env = compile_env(&minimum_version);
     let executable = cargo::build(&Build {
         project,
         package: &project.package,
         profile,
         triple: None,
         artifact: Artifact::Executable(&project.bin),
-        env: Vec::new(),
+        env: env.clone(),
         link_inputs: Vec::new(),
     })?;
-    let carried = carried::build(project, profile)?;
+    let carried = carried::build(project, profile, &env)?;
     let out = project.out_dir("macos", profile);
     let app = out.join(format!("{}.app", project.name));
     if app.exists() {
@@ -186,10 +188,12 @@ fn make_app(project: &Project, profile: Profile, signing: &Signing) -> Result<Pa
     fs::create_dir_all(&resources)?;
     fs::copy(&executable, contents.join("MacOS").join(&project.bin))?;
     let icon = write_icon(project, &resources, &out)?;
-    plist::to_file_xml(
-        contents.join("Info.plist"),
-        &Value::Dictionary(info_plist(project, icon)),
+    let info = apple::merge_info_plist(
+        info_plist(project, icon, &minimum_version),
+        project.macos.info_plist.as_deref(),
+        &default_keys(),
     )?;
+    plist::to_file_xml(contents.join("Info.plist"), &Value::Dictionary(info))?;
     copy_resources(project, &resources)?;
     for placed in carried::put_in(&contents, &carried)? {
         apple::sign(&placed, &signing.settings(None))?;
@@ -202,18 +206,53 @@ fn make_app(project: &Project, profile: Profile, signing: &Signing) -> Result<Pa
 /// The bundle's `Info.plist`: what every Apple bundle has, and what a Mac app adds: its icon,
 /// the system it needs, its high-resolution drawing, whether it stays out of the Dock, and the
 /// kinds of file it opens.
-fn info_plist(project: &Project, icon: Option<&str>) -> Dictionary {
+/// The keys of a macOS app's `Info.plist` that are defaults, which the app's own overrides, besides
+/// every bundle's (`apple::DEFAULT_KEYS`): drawing at the screen's resolution. Every other key
+/// [`info_plist`] writes is Waft's, `LSMinimumSystemVersion` among them.
+const DEFAULT_KEYS: [&str; 1] = ["NSHighResolutionCapable"];
+
+/// Every default key of a macOS app's `Info.plist`.
+fn default_keys() -> Vec<&'static str> {
+    [&apple::DEFAULT_KEYS[..], &DEFAULT_KEYS[..]].concat()
+}
+
+/// The environment variable a macOS build takes the version it is compiled for from: rustc's, and
+/// the C compilers' a build script runs.
+const DEPLOYMENT_TARGET: &str = "MACOSX_DEPLOYMENT_TARGET";
+
+/// The macOS version the app, its helpers and its libraries are compiled for, which its
+/// `Info.plist` names as the least it runs on, so the two never differ: the app's
+/// `minimum_version`, or else the Rust target's own, as rustc gives it for the package, which
+/// follows a `MACOSX_DEPLOYMENT_TARGET` the environment sets.
+fn minimum_version(project: &Project) -> Result<String> {
+    if let Some(version) = &project.macos.minimum_version {
+        return Ok(version.clone());
+    }
+    let printed = tools::output(
+        Command::new("rustc")
+            .args(["--print", "deployment-target"])
+            .current_dir(&project.root),
+        "rustc --print deployment-target",
+    )?;
+    printed
+        .trim()
+        .strip_prefix(&format!("{DEPLOYMENT_TARGET}="))
+        .map(str::to_owned)
+        .with_context(|| format!("rustc gave no deployment target, but `{}`", printed.trim()))
+}
+
+/// What each build of the app's code for macOS is given: the version it is compiled for.
+fn compile_env(minimum_version: &str) -> Vec<(&'static str, String)> {
+    vec![(DEPLOYMENT_TARGET, minimum_version.to_owned())]
+}
+
+fn info_plist(project: &Project, icon: Option<&str>, minimum_version: &str) -> Dictionary {
     let mut info = apple::info_plist(project);
     if let Some(icon) = icon {
         info.insert("CFBundleIconFile".into(), icon.into());
     }
-    if let Some(version) = &project.macos.minimum_system_version {
-        info.insert("LSMinimumSystemVersion".into(), version.clone().into());
-    }
+    info.insert("LSMinimumSystemVersion".into(), minimum_version.into());
     info.insert("NSHighResolutionCapable".into(), true.into());
-    if project.macos.background_app {
-        info.insert("LSUIElement".into(), true.into());
-    }
     if !project.file_associations.is_empty() {
         info.extend(file_associations::apple_info_plist(
             &project.file_associations,
@@ -289,4 +328,114 @@ fn write_entitlements(project: &Project, out: &Path) -> Result<Option<PathBuf>> 
     let path = out.join("entitlements.plist");
     plist::to_file_xml(&path, &entitlements).context("could not write the entitlements")?;
     Ok(Some(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An app of one empty `main`, in a folder of its own under the temporary folder for the test
+    /// named `test`.
+    #[cfg(target_os = "macos")]
+    fn app(test: &str) -> Project {
+        let root = std::env::temp_dir().join(format!("waft-{test}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"myapp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .unwrap();
+        fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
+        Project {
+            target_dir: root.join("target"),
+            workspace_root: root.clone(),
+            root,
+            ..Project::example()
+        }
+    }
+
+    /// `project`'s `.app`, built and signed ad hoc, as a development build is without a
+    /// certificate.
+    #[cfg(target_os = "macos")]
+    fn built(project: &Project) -> PathBuf {
+        let ad_hoc = Signing {
+            identity: SigningIdentity::AdHoc,
+            notarization: None,
+        };
+        make_app(project, Profile::Debug, &ad_hoc).unwrap()
+    }
+
+    /// The least macOS version `app`'s `Info.plist` names, and the one its executable `bin` is
+    /// compiled for, as `vtool` reads it from the executable's build version.
+    #[cfg(target_os = "macos")]
+    fn minimum_versions(app: &Path, bin: &str) -> (String, String) {
+        let info = Value::from_file(app.join("Contents/Info.plist")).unwrap();
+        let named = info.as_dictionary().unwrap()["LSMinimumSystemVersion"]
+            .as_string()
+            .unwrap()
+            .to_owned();
+        let build = Command::new("xcrun")
+            .args(["vtool", "-show-build"])
+            .arg(app.join("Contents/MacOS").join(bin))
+            .output()
+            .unwrap();
+        let compiled = String::from_utf8_lossy(&build.stdout)
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("minos "))
+            .unwrap()
+            .to_owned();
+        (named, compiled)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_minimum_version_is_the_info_plists_and_the_one_the_app_is_compiled_for() {
+        let mut project = app("macos-minimum-version");
+        project.macos.minimum_version = Some("12.0".into());
+
+        let app = built(&project);
+
+        assert_eq!(
+            minimum_versions(&app, &project.bin),
+            ("12.0".to_owned(), "12.0".to_owned())
+        );
+        fs::remove_dir_all(&project.root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn without_a_minimum_version_the_info_plist_names_the_one_the_app_is_compiled_for() {
+        let project = app("macos-default-minimum-version");
+
+        let (named, compiled) = minimum_versions(&built(&project), &project.bin);
+
+        assert_eq!(named, compiled);
+        assert_eq!(named, minimum_version(&project).unwrap());
+        fs::remove_dir_all(&project.root).unwrap();
+    }
+
+    #[test]
+    fn an_apps_info_plist_naming_the_minimum_version_is_refused() {
+        let dir = std::env::temp_dir().join(format!("waft-macos-plist-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let apps = dir.join("Info.plist");
+        let mut info = Dictionary::new();
+        info.insert("LSMinimumSystemVersion".into(), "10.15".into());
+        Value::Dictionary(info).to_file_xml(&apps).unwrap();
+
+        let refusal = apple::merge_info_plist(
+            info_plist(&Project::example(), None, "12.0"),
+            Some(&apps),
+            &default_keys(),
+        )
+        .unwrap_err();
+
+        assert!(
+            format!("{refusal:#}")
+                .ends_with("it sets LSMinimumSystemVersion, which Waft writes itself"),
+            "{refusal:#}"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
