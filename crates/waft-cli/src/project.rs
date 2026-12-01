@@ -112,8 +112,12 @@ pub struct UsageDescriptions {
 pub struct MacosMetadata {
     /// The app's own partial `Info.plist`, relative to the package root, merged into the one Waft
     /// writes (`apple::merge_info_plist`): what the app tells macOS that Waft does not, such as
-    /// `LSMinimumSystemVersion` or `LSUIElement`.
+    /// `LSUIElement`.
     pub info_plist: Option<PathBuf>,
+    /// The macOS version the app, its helpers and its libraries are compiled for
+    /// (`MACOSX_DEPLOYMENT_TARGET`), which its `Info.plist` names as the least it runs on
+    /// (`LSMinimumSystemVersion`). Defaults to the Rust target's own, as rustc gives it.
+    pub minimum_version: Option<String>,
     /// Apple team id. Narrows the signing identity when a machine has several.
     pub team: Option<String>,
     /// An `.entitlements` plist, relative to the package root, that the bundle is signed with:
@@ -446,6 +450,36 @@ impl Project {
             }
         }
         Ok(files)
+    }
+}
+
+#[cfg(test)]
+impl Project {
+    /// `My App`, the package `myapp` at `/tmp/x`, with every setting at its default: a test sets
+    /// the fields it is about.
+    pub(crate) fn example() -> Project {
+        Project {
+            root: PathBuf::from("/tmp/x"),
+            workspace_root: PathBuf::from("/tmp/x"),
+            target_dir: PathBuf::from("/tmp/x/target"),
+            package: "myapp".into(),
+            bin: "myapp".into(),
+            library: Some("myapp".into()),
+            version: "0.1.0".into(),
+            description: None,
+            homepage: None,
+            authors: Vec::new(),
+            name: "My App".into(),
+            identifier: "com.example.myapp".into(),
+            icon: None,
+            resources: Vec::new(),
+            file_associations: Vec::new(),
+            usage_descriptions: Default::default(),
+            macos: Default::default(),
+            ios: Default::default(),
+            android: Default::default(),
+            windows: Default::default(),
+        }
     }
 }
 

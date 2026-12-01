@@ -74,6 +74,7 @@ microphone = "Records sound with your videos."
 
 [package.metadata.waft.macos]
 info_plist = "macos/Info.plist"    # the app's own partial Info.plist, merged into Waft's; see Your platform files
+minimum_version = "11.0"           # the version the app, its helpers and libraries are compiled for (MACOSX_DEPLOYMENT_TARGET) and LSMinimumSystemVersion; defaults to the Rust target's own
 team = "ABCDE12345"                # narrows the signing identity when a machine has several
 entitlements = "macos/app.entitlements"  # signed into the bundle: what the hardened runtime otherwise denies
 helpers = [{ package = "my-app-tools", bin = "my-helper" }]  # other targets of the workspace the bundle carries, built with the app
@@ -82,7 +83,7 @@ libraries = [{ package = "my-app-tools", lib = "my_plugin" }]
 [package.metadata.waft.ios]
 info_plist = "ios/Info.plist"      # the app's own partial Info.plist, merged into Waft's; see Your platform files
 team = "ABCDE12345"                # narrows the signing identity when a machine has several
-minimum_version = "15.0"
+minimum_version = "15.0"           # the version the app is compiled for (IPHONEOS_DEPLOYMENT_TARGET) and MinimumOSVersion; defaults to 15.0
 icon = "assets/icon-ios.png"       # the icon on iOS: a full-bleed square PNG, 1024 px, opaque, which iOS cuts to its shape; without it, `icon`, which iOS cuts as it is
 entitlements = "ios/app.entitlements"  # the capabilities the app asks for, signed in beside Waft's own on a device; Xcode turns them on for the app id as it makes the profile
 
@@ -130,7 +131,7 @@ Version comes from `[package]`. A project-root `index.html` replaces the generat
 
 What an app tells a system that Waft does not write for it goes in the app's own partial platform files, merged into the ones Waft writes, as Tauri merges an app's `Info.plist` and Android's Gradle merges an app's manifest; Waft has no setting for each key. Each value Waft writes is one of two kinds: Waft's, which the app's file may not set, refused naming it, or a default, which the app's file overrides. Keys Waft does not write are the app's.
 
-- `Info.plist`, macOS's and iOS's (`info_plist` under `macos` and `ios`): a dictionary merged into Waft's key by key, at every depth, and any other value, an array among them, replaced whole by the app's, as Tauri replaces each key the app's `Info.plist` gives. Its defaults: `CFBundleDevelopmentRegion`; on macOS `NSHighResolutionCapable`; on iOS `UIDeviceFamily`, `UISupportedInterfaceOrientations`, `UILaunchScreen`, `UIRequiredDeviceCapabilities` and `CADisableMinimumFrameDurationOnPhone`. Every other key Waft writes is Waft's: the bundle's identity, versions and names, what its settings write (the icon, usage descriptions, document types), and on iOS the scene manifest (Waft's host is each scene's delegate), `MinimumOSVersion` (set `minimum_version`) and the platform keys. For example `LSMinimumSystemVersion`, `LSUIElement` (no Dock tile or menu bar), `CFBundleURLTypes` and `LSApplicationQueriesSchemes` are the app's.
+- `Info.plist`, macOS's and iOS's (`info_plist` under `macos` and `ios`): a dictionary merged into Waft's key by key, at every depth, and any other value, an array among them, replaced whole by the app's, as Tauri replaces each key the app's `Info.plist` gives. Its defaults: `CFBundleDevelopmentRegion`; on macOS `NSHighResolutionCapable`; on iOS `UIDeviceFamily`, `UISupportedInterfaceOrientations`, `UILaunchScreen`, `UIRequiredDeviceCapabilities` and `CADisableMinimumFrameDurationOnPhone`. Every other key Waft writes is Waft's: the bundle's identity, versions and names, what its settings write (the icon, usage descriptions, document types, and the least system version, `LSMinimumSystemVersion` on macOS and `MinimumOSVersion` on iOS, which `minimum_version` sets with the version the app is compiled for), and on iOS the scene manifest (Waft's host is each scene's delegate) and the platform keys. For example `LSUIElement` (no Dock tile or menu bar), `CFBundleURLTypes` and `LSApplicationQueriesSchemes` are the app's.
 - `AndroidManifest.xml` (`manifest` under `android`): merged into Waft's before any library's, by the rules a library's is (see Android libraries), as Gradle merges an app module's main manifest ("Manage manifest files" on developer.android.com: `<uses-permission>` and `<activity>` matched by `android:name`, `<application>` being one, an `<intent-filter>` never matched but added). Its one default is `android:appCategory` on `<application>`, `productivity` otherwise; every other attribute Waft writes is Waft's, the package, the versions and the `<uses-sdk>` levels among them (set `min_sdk`, `target_sdk` and `version_code`). An element's `android:name` names it rather than setting a value: Waft's activity is `rs.waft.WaftActivity`, so an `<activity android:name="rs.waft.WaftActivity">` adds its intent filters and attributes beside Waft's. An element the merger does not merge and a `tools:` marker are refused. For example `<uses-permission android:name="android.permission.INTERNET"/>`, which a socket needs, and `<queries>` are the app's.
 
 ### File associations

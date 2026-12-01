@@ -31,7 +31,8 @@ camera = "Scan QR codes."           # NSCameraUsageDescription + macOS entitleme
 microphone = "Record voice notes."  # NSMicrophoneUsageDescription + macOS audio-input entitlement
 
 [package.metadata.waft.macos]
-info_plist = "macos/Info.plist"     # your partial Info.plist, merged into Waft's: LSMinimumSystemVersion, LSUIElement, CFBundleURLTypes…
+info_plist = "macos/Info.plist"     # your partial Info.plist, merged into Waft's: LSUIElement, CFBundleURLTypes…
+minimum_version = "11.0"            # compiled for it, and LSMinimumSystemVersion; defaults to the Rust target's own
 entitlements = "macos/App.entitlements"
 helpers = [{ package = "my-tools", bin = "my-helper" }]  # workspace binaries placed in Contents/Helpers/<bin>
 libraries = [{ package = "my-plugin", lib = "my_plugin" }]

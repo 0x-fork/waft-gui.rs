@@ -226,26 +226,14 @@ mod tests {
 
     fn project() -> Project {
         Project {
-            root: PathBuf::from("/tmp/x"),
-            workspace_root: PathBuf::from("/tmp/x"),
-            target_dir: PathBuf::from("/tmp/x/target"),
             package: "waos-app".into(),
             bin: "waos".into(),
             library: None,
-            version: "0.1.0".into(),
             description: Some("Runs programs.".into()),
-            homepage: None,
-            authors: Vec::new(),
             name: "WaOS".into(),
             identifier: "dev.waos.app".into(),
-            icon: None,
-            resources: Vec::new(),
             file_associations: associations(),
-            usage_descriptions: Default::default(),
-            macos: Default::default(),
-            ios: Default::default(),
-            android: Default::default(),
-            windows: Default::default(),
+            ..Project::example()
         }
     }
 
