@@ -209,10 +209,10 @@ fn make_app(project: &Project, profile: Profile, signing: &Signing) -> Result<Pa
 /// The keys of a macOS app's `Info.plist` that are defaults, which the app's own overrides, besides
 /// every bundle's (`apple::DEFAULT_KEYS`): drawing at the screen's resolution. Every other key
 /// [`info_plist`] writes is Waft's, `LSMinimumSystemVersion` among them.
-const DEFAULT_KEYS: [&str; 1] = ["NSHighResolutionCapable"];
+const DEFAULT_KEYS: [apple::KeyPath; 1] = [&["NSHighResolutionCapable"]];
 
 /// Every default key of a macOS app's `Info.plist`.
-fn default_keys() -> Vec<&'static str> {
+fn default_keys() -> Vec<apple::KeyPath> {
     [&apple::DEFAULT_KEYS[..], &DEFAULT_KEYS[..]].concat()
 }
 

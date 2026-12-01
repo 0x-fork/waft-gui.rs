@@ -57,17 +57,22 @@ pub fn info_plist(project: &Project) -> Dictionary {
     info
 }
 
+/// A key of an `Info.plist`, by the keys from the top to it: `&["UIDeviceFamily"]`, or
+/// `&["UIApplicationSceneManifest", "UIApplicationSupportsMultipleScenes"]` for one inside a
+/// dictionary.
+pub type KeyPath = &'static [&'static str];
+
 /// The keys of [`info_plist`] that are defaults, which the app's own `Info.plist` overrides: the
 /// language the bundle's own texts are in. Every other key Waft writes is Waft's.
-pub const DEFAULT_KEYS: [&str; 1] = ["CFBundleDevelopmentRegion"];
+pub const DEFAULT_KEYS: [KeyPath; 1] = [&["CFBundleDevelopmentRegion"]];
 
 /// `generated`, the `Info.plist` Waft wrote, with the app's own partial one at `apps` merged into
-/// it (`[package.metadata.waft.macos]` or `.ios` `info_plist`). A key Waft wrote is Waft's, and the
-/// app's setting it is refused, unless `defaults` names it.
+/// it (`[package.metadata.waft.macos]` or `.ios` `info_plist`). A value Waft wrote is Waft's, and
+/// the app's setting it is refused, unless `defaults` names its key or a dictionary it is in.
 pub fn merge_info_plist(
     generated: Dictionary,
     apps: Option<&Path>,
-    defaults: &[&str],
+    defaults: &[KeyPath],
 ) -> Result<Dictionary> {
     let Some(path) = apps else {
         return Ok(generated);
@@ -85,36 +90,47 @@ pub fn merge_info_plist(
         .with_context(|| format!("the app's Info.plist {} cannot be merged", path.display()))
 }
 
-/// `apps` merged into `generated`: a dictionary key by key, at every depth, and any other value,
-/// an array among them, replaced by the app's whole, as Tauri replaces each key the app's
-/// `Info.plist` gives. Refused where `apps` sets a key `generated` has that `defaults` does not
-/// name.
+/// `apps` merged into `generated`: a dictionary key by key, at every depth, a key `generated` has
+/// not added, and any other value, an array among them, replaced by the app's whole, as Tauri
+/// replaces each key the app's `Info.plist` gives. Refused where `apps` sets a value `generated`
+/// has that `defaults` names neither the key of nor a dictionary above.
 fn merge_into(
     mut generated: Dictionary,
     apps: Dictionary,
-    defaults: &[&str],
+    defaults: &[KeyPath],
 ) -> Result<Dictionary> {
-    if let Some(key) = apps
-        .keys()
-        .find(|key| generated.contains_key(key) && !defaults.contains(&key.as_str()))
-    {
-        bail!("it sets {key}, which Waft writes itself");
-    }
-    merge_dictionary(&mut generated, apps);
+    merge_dictionary(&mut generated, apps, &[], defaults)?;
     Ok(generated)
 }
 
-fn merge_dictionary(into: &mut Dictionary, from: Dictionary) {
+/// `from` merged into `into`, the dictionary at `path`, as [`merge_into`] merges them.
+fn merge_dictionary(
+    into: &mut Dictionary,
+    from: Dictionary,
+    path: &[&str],
+    defaults: &[KeyPath],
+) -> Result<()> {
     for (key, value) in from {
+        let key_path = [path, &[key.as_str()]].concat();
         match (into.get_mut(&key), value) {
-            (Some(Value::Dictionary(merged)), Value::Dictionary(apps)) => {
-                merge_dictionary(merged, apps);
-            }
-            (_, value) => {
+            (None, value) => {
                 into.insert(key, value);
             }
+            (Some(Value::Dictionary(merged)), Value::Dictionary(apps)) => {
+                merge_dictionary(merged, apps, &key_path, defaults)?;
+            }
+            (Some(_), value) if is_default(&key_path, defaults) => {
+                into.insert(key, value);
+            }
+            (Some(_), _) => bail!("it sets {}, which Waft writes itself", key_path.join(" > ")),
         }
     }
+    Ok(())
+}
+
+/// Whether `defaults` names `key_path`, or a dictionary it is in.
+fn is_default(key_path: &[&str], defaults: &[KeyPath]) -> bool {
+    defaults.iter().any(|default| key_path.starts_with(default))
 }
 
 /// The keychain's Apple Development certificate, of `team` when a machine has several, with the
@@ -311,7 +327,7 @@ mod tests {
             Value::Dictionary(dictionary(vec![("UIColorName", "Background".into())])),
         )]);
 
-        let merged = merge_into(generated, apps, &["UILaunchScreen"]).unwrap();
+        let merged = merge_into(generated, apps, &[&["UILaunchScreen"]]).unwrap();
 
         let launch_screen = merged["UILaunchScreen"].as_dictionary().unwrap();
         assert_eq!(launch_screen["UIImageName"].as_string(), Some("Launch"));
@@ -326,7 +342,7 @@ mod tests {
         )]);
         let apps = dictionary(vec![("UIDeviceFamily", Value::Array(vec![2.into()]))]);
 
-        let merged = merge_into(generated, apps, &["UIDeviceFamily"]).unwrap();
+        let merged = merge_into(generated, apps, &[&["UIDeviceFamily"]]).unwrap();
 
         assert_eq!(merged["UIDeviceFamily"], Value::Array(vec![2.into()]));
     }
