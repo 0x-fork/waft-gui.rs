@@ -1,10 +1,13 @@
 //! How an iOS app is signed, by who it is for: the simulator, ad hoc; the developer's own devices,
 //! with the keychain's Apple Development certificate and a development profile, which Xcode gets
-//! where none it stored will do (`provisioning.rs`); or distribution, which Xcode signs as it
-//! exports the app (`export.rs`), so the app is left unsigned here.
+//! where none it stored will do (`provisioning.rs`); distribution, which Xcode signs as it
+//! exports the app (`export.rs`), so the app is left unsigned here; or a store that signs the app
+//! again for its user, such as AltStore or SideStore, ad hoc, with the entitlements a device build
+//! has (`build ipa --no-codesign`).
 //!
 //! Distribution is Xcode's to sign because its certificate may be one Apple keeps in the cloud,
-//! which only Xcode signs with.
+//! which only Xcode signs with. A store that signs again replaces the signature, but reads the
+//! entitlements the app asks for from it first, to check them against what its source lists.
 
 use std::fs;
 use std::path::Path;
@@ -29,6 +32,9 @@ pub enum Signing<'a> {
     Development(Option<&'a IosDevice>),
     /// Users: left unsigned, for Xcode to sign as it exports the app for an [`ExportMethod`].
     Distribution,
+    /// Users of a store that signs the app again with its user's certificate: ad hoc, with no
+    /// certificate, and the entitlements the app asks for.
+    AdHoc,
 }
 
 /// How an `.ipa` is distributed, as `flutter build ipa --export-method` names it.
@@ -62,7 +68,7 @@ impl Signing<'_> {
         match self {
             Signing::Simulator if cfg!(target_arch = "aarch64") => "aarch64-apple-ios-sim",
             Signing::Simulator => "x86_64-apple-ios",
-            Signing::Development(_) | Signing::Distribution => "aarch64-apple-ios",
+            Signing::Development(_) | Signing::Distribution | Signing::AdHoc => "aarch64-apple-ios",
         }
     }
 
@@ -71,20 +77,21 @@ impl Signing<'_> {
             Signing::Simulator => "ios-simulator",
             Signing::Development(_) => "ios",
             Signing::Distribution => "ios-distribution",
+            Signing::AdHoc => "ios-ad-hoc",
         }
     }
 
     pub(super) fn platform_name(self) -> &'static str {
         match self {
             Signing::Simulator => "iphonesimulator",
-            Signing::Development(_) | Signing::Distribution => "iphoneos",
+            Signing::Development(_) | Signing::Distribution | Signing::AdHoc => "iphoneos",
         }
     }
 
     pub(super) fn supported_platform(self) -> &'static str {
         match self {
             Signing::Simulator => "iPhoneSimulator",
-            Signing::Development(_) | Signing::Distribution => "iPhoneOS",
+            Signing::Development(_) | Signing::Distribution | Signing::AdHoc => "iPhoneOS",
         }
     }
 }
@@ -92,22 +99,34 @@ impl Signing<'_> {
 /// Signs `app` as `signing` says; an app for distribution is left for Xcode's export.
 pub(super) fn sign(project: &Project, app: &Path, out: &Path, signing: Signing) -> Result<()> {
     match signing {
-        Signing::Simulator => sign_ad_hoc(app),
+        Signing::Simulator => sign_ad_hoc(app, None),
         Signing::Development(device) => sign_for_development(project, app, out, device),
         Signing::Distribution => Ok(()),
+        Signing::AdHoc => sign_for_a_store_that_signs_again(project, app, out),
     }
 }
 
-fn sign_ad_hoc(app: &Path) -> Result<()> {
+fn sign_ad_hoc(app: &Path, entitlements: Option<&Path>) -> Result<()> {
     apple::sign(
         app,
         &SigningSettings {
             identity: &SigningIdentity::AdHoc,
             hardened_runtime: false,
-            entitlements: None,
+            entitlements,
             timestamp: false,
         },
     )
+}
+
+/// Signs `app` ad hoc with the entitlements the app asks for and leave to be debugged: a
+/// development build's, less its team's, which the store's signature names for its user.
+fn sign_for_a_store_that_signs_again(project: &Project, app: &Path, out: &Path) -> Result<()> {
+    let entitlements = out.join("entitlements.plist");
+    plist::to_file_xml(
+        &entitlements,
+        &Value::Dictionary(debuggable(app_entitlements(project)?)),
+    )?;
+    sign_ad_hoc(app, Some(&entitlements))
 }
 
 /// Signs `app` with the keychain's Apple Development certificate and a profile that lets it run on
@@ -196,7 +215,7 @@ fn granting(keys: &[String]) -> String {
 /// the ones the profile is made for, the app's id, its team and leave to be debugged, which win
 /// where the app names one too, as they must match the profile.
 fn development_entitlements(bundle_id: &str, team: &str, asked_for: Dictionary) -> Value {
-    let mut entitlements = asked_for;
+    let mut entitlements = debuggable(asked_for);
     entitlements.insert(
         "application-identifier".to_owned(),
         Value::String(format!("{team}.{bundle_id}")),
@@ -205,8 +224,15 @@ fn development_entitlements(bundle_id: &str, team: &str, asked_for: Dictionary) 
         "com.apple.developer.team-identifier".to_owned(),
         Value::String(team.to_owned()),
     );
-    entitlements.insert("get-task-allow".to_owned(), Value::Boolean(true));
     Value::Dictionary(entitlements)
+}
+
+/// `asked_for`, with leave to be debugged, which a development profile grants, whatever the app
+/// says of it.
+fn debuggable(asked_for: Dictionary) -> Dictionary {
+    let mut entitlements = asked_for;
+    entitlements.insert("get-task-allow".to_owned(), Value::Boolean(true));
+    entitlements
 }
 
 #[cfg(test)]
@@ -243,6 +269,32 @@ mod tests {
             signed_with["application-identifier"].as_string(),
             Some("TEAM123456.com.example.app")
         );
+    }
+
+    #[test]
+    fn a_build_for_a_store_that_signs_again_asks_for_the_apps_entitlements_and_to_be_debugged() {
+        let mut asked_for = Dictionary::new();
+        asked_for.insert(
+            "com.apple.developer.kernel.increased-memory-limit".to_owned(),
+            Value::Boolean(true),
+        );
+
+        let signed_with = debuggable(asked_for);
+
+        assert_eq!(
+            signed_with["com.apple.developer.kernel.increased-memory-limit"].as_boolean(),
+            Some(true)
+        );
+        assert_eq!(signed_with["get-task-allow"].as_boolean(), Some(true));
+        assert!(!signed_with.contains_key("application-identifier"));
+    }
+
+    #[test]
+    fn a_build_for_a_store_that_signs_again_is_for_a_device_in_a_folder_of_its_own() {
+        let signing = Signing::AdHoc;
+        assert_eq!(signing.triple(), "aarch64-apple-ios");
+        assert_eq!(signing.platform_name(), "iphoneos");
+        assert_eq!(signing.dir_name(), "ios-ad-hoc");
     }
 
     #[test]

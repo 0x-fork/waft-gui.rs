@@ -2,11 +2,13 @@
 //!
 //! No Xcode project. The binary, an `Info.plist`, icons, and resources go into a
 //! folder, signed as [`Signing`] says (`signing.rs`): ad hoc for the simulator, with a
-//! development identity and profile for a device, or left for Xcode to sign as it exports the
-//! app for distribution (`export.rs`); `simctl` or `devicectl` installs and launches it.
+//! development identity and profile for a device, left for Xcode to sign as it exports the
+//! app for distribution (`export.rs`), or ad hoc for a store that signs it again, which takes it
+//! zipped (`payload.rs`); `simctl` or `devicectl` installs and launches it.
 
 mod devices;
 mod export;
+mod payload;
 mod profiles;
 mod provisioning;
 mod signing;
@@ -69,10 +71,31 @@ pub fn build_app(project: &Project, profile: Profile, simulator: bool) -> Result
     Ok(build(project, profile, signing)?.path)
 }
 
-/// `build ipa`: the `.ipa` Xcode signs as it exports the app for `method`.
-pub fn build_ipa(project: &Project, profile: Profile, method: ExportMethod) -> Result<PathBuf> {
-    let app = build(project, profile, Signing::Distribution)?;
-    export::export_ipa(project, &app, method, &project.out_dir("ipa", profile))
+/// Who signs an `.ipa`.
+#[derive(Clone, Copy, Debug)]
+pub enum IpaSigning {
+    /// Xcode, as it exports the app for a method, with the team's certificate.
+    Xcode(ExportMethod),
+    /// No one but Waft, ad hoc, with no Apple account, for a store that signs the app again for
+    /// its user, such as AltStore or SideStore (`--no-codesign`).
+    AdHoc,
+}
+
+/// `build ipa`: the `.ipa` around the app for a device, signed as `signing` says.
+pub fn build_ipa(project: &Project, profile: Profile, signing: IpaSigning) -> Result<PathBuf> {
+    let out = project.out_dir("ipa", profile);
+    match signing {
+        IpaSigning::Xcode(method) => {
+            let app = build(project, profile, Signing::Distribution)?;
+            export::export_ipa(project, &app, method, &out)
+        }
+        IpaSigning::AdHoc => {
+            let app = build(project, profile, Signing::AdHoc)?;
+            let ipa = out.join(format!("{}.ipa", project.name));
+            payload::package_ipa(&app.path, &ipa)?;
+            Ok(ipa)
+        }
+    }
 }
 
 /// `run` on `simulator`: the app built for it, installed, and launched there.
