@@ -35,7 +35,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::devices::Target;
-use crate::ios::ExportMethod;
+use crate::ios::{ExportMethod, IpaSigning};
 use crate::new::Template;
 use crate::project::{Profile, Project};
 
@@ -100,6 +100,10 @@ enum Command {
         /// ipa: how the .ipa is distributed; Xcode signs it for that.
         #[arg(long, value_enum, default_value_t)]
         export_method: ExportMethod,
+        /// ipa: sign ad hoc, with no Apple account, for a store that signs the app again for its
+        /// user (AltStore, SideStore), rather than have Xcode sign it as it exports it.
+        #[arg(long, conflicts_with = "export_method")]
+        no_codesign: bool,
     },
 }
 
@@ -121,7 +125,7 @@ enum BuildTarget {
     Appimage,
     /// `.app` signed for a device, or for the simulator with `--simulator`.
     Ios,
-    /// `.ipa` around a device-signed `.app`.
+    /// `.ipa` around a device's `.app`, signed by Xcode's export, or ad hoc with `--no-codesign`.
     Ipa,
     /// `.apk` for 64-bit ARM devices and emulators, signed with the debug key.
     Apk,
@@ -171,19 +175,19 @@ fn run() -> Result<()> {
             package,
             simulator,
             export_method,
+            no_codesign,
         } => {
             let profile = if debug {
                 Profile::Debug
             } else {
                 Profile::Release
             };
-            build(
-                target,
-                profile,
-                package.as_deref(),
-                simulator,
-                export_method,
-            )
+            let ipa_signing = if no_codesign {
+                IpaSigning::AdHoc
+            } else {
+                IpaSigning::Xcode(export_method)
+            };
+            build(target, profile, package.as_deref(), simulator, ipa_signing)
         }
     }
 }
@@ -222,7 +226,7 @@ fn build(
     profile: Profile,
     package: Option<&str>,
     simulator: bool,
-    export_method: ExportMethod,
+    ipa_signing: IpaSigning,
 ) -> Result<()> {
     let project = Project::load(package)?;
     let outputs = match target {
@@ -235,7 +239,7 @@ fn build(
         BuildTarget::Deb => linux::build(&project, profile, linux::Format::Deb)?,
         BuildTarget::Appimage => linux::build(&project, profile, linux::Format::AppImage)?,
         BuildTarget::Ios => vec![ios::build_app(&project, profile, simulator)?],
-        BuildTarget::Ipa => vec![ios::build_ipa(&project, profile, export_method)?],
+        BuildTarget::Ipa => vec![ios::build_ipa(&project, profile, ipa_signing)?],
         BuildTarget::Apk => vec![android::build_apk(&project, profile)?],
         BuildTarget::Web => vec![web::build(&project, profile)?],
         BuildTarget::Wasm => vec![wasm::build(&project, profile)?],
